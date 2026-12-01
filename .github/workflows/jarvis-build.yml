@@ -74,7 +74,7 @@ jobs:
       matrix:
         include:
           - name: Mac (Apple Silicon + Intel)
-            platform: macos-15
+            platform: macos-15-intel
             args: '--target universal-apple-darwin'
             ollama: universal-apple-darwin
           - name: Windows (x64)
@@ -102,7 +102,7 @@ jobs:
       - name: Rust einrichten
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.platform == 'macos-15' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: ${{ matrix.platform == 'macos-15-intel' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - name: Rust-Cache
         uses: swatinem/rust-cache@v2
@@ -114,7 +114,7 @@ jobs:
         run: |
           cd frontend/src-tauri/scripts && chmod +x download-ollama.sh
           ./download-ollama.sh "${{ matrix.ollama }}"
-          if [[ "${{ matrix.platform }}" == "macos-15" ]]; then
+          if [[ "${{ matrix.platform }}" == "macos-15-intel" ]]; then
             # Tauri baut beide Mac-Architekturen einzeln und fuegt sie dann
             # zusammen; das Ollama-Archiv enthaelt bereits beide.
             BIN="../binaries/ollama-universal-apple-darwin"
