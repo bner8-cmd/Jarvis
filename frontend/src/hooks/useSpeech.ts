@@ -22,7 +22,7 @@ export function useSpeech() {
     setError(null);
 
     if (!navigator.mediaDevices?.getUserMedia) {
-      setError('Microphone not supported in this browser');
+      setError('Mikrofon wird hier nicht unterstützt.');
       return;
     }
 
@@ -41,7 +41,7 @@ export function useSpeech() {
       mediaRecorderRef.current = recorder;
       setState('recording');
     } catch (err) {
-      setError('Microphone access denied');
+      setError('Kein Zugriff aufs Mikrofon. Erlaube es unter Systemeinstellungen → Datenschutz & Sicherheit → Mikrofon → Jarvis.');
       setState('idle');
     }
   }, []);
@@ -70,7 +70,7 @@ export function useSpeech() {
           resolve(result.text);
         } catch (err) {
           setState('idle');
-          const msg = err instanceof Error ? err.message : 'Transcription failed';
+          const msg = err instanceof Error ? `Spracherkennung fehlgeschlagen: ${err.message}` : 'Spracherkennung fehlgeschlagen';
           setError(msg);
           reject(err);
         }

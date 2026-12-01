@@ -32,10 +32,10 @@ export function SpeakMessageButton({ messageId, content }: Props) {
         title={
           messageError ||
           (isMine && state === 'loading'
-            ? 'Synthesizing...'
+            ? 'Wird vorbereitet...'
             : isMine && state === 'speaking'
-              ? 'Stop'
-              : 'Read aloud')
+              ? 'Stopp'
+              : 'Vorlesen')
         }
         aria-label={busy ? 'Stop reading message' : 'Read message aloud'}
       >

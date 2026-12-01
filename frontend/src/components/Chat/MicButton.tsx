@@ -13,16 +13,16 @@ export function MicButton({ state, onClick, disabled, reason }: MicButtonProps) 
 
   const tooltipText =
     reason === 'not-enabled'
-      ? 'Enable in Settings'
+      ? 'In Einstellungen → Sprache einschalten'
       : reason === 'no-backend'
-        ? 'Speech backend not configured'
+        ? 'Spracherkennung nicht eingerichtet'
         : reason === 'streaming'
-          ? 'Wait for response'
+          ? 'Warte auf die Antwort'
           : state === 'recording'
-            ? 'Stop recording'
+            ? 'Aufnahme beenden und senden'
             : state === 'transcribing'
-              ? 'Transcribing...'
-              : 'Voice input';
+              ? 'Wird erkannt...'
+              : 'Sprechen';
 
   const isInactive = disabled || state === 'transcribing';
 

@@ -142,11 +142,17 @@ export function InputArea() {
     }
   }, [speechError]);
 
+  // Set when a voice transcript lands in the input; the effect below then
+  // sends it once React has rendered the new input value.
+  const voiceSendRef = useRef(false);
+
   const handleMicClick = useCallback(async () => {
     if (speechState === 'recording') {
       try {
         const text = await stopRecording();
-        if (text) {
+        if (text && text.trim()) {
+          // Jarvis: spoken input is sent right away, like a conversation.
+          voiceSendRef.current = true;
           setInput((prev) => (prev ? prev + ' ' + text : text));
         }
       } catch {
@@ -547,6 +553,12 @@ export function InputArea() {
     temperature,
     maxTokens,
   ]);
+
+  useEffect(() => {
+    if (!voiceSendRef.current) return;
+    voiceSendRef.current = false;
+    void sendMessage();
+  }, [input, sendMessage]);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {

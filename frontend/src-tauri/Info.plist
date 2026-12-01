@@ -2,6 +2,10 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+  <!-- Jarvis: voice input. macOS stops an app that opens the microphone
+       without this explanation, so it must be present for dictation. -->
+  <key>NSMicrophoneUsageDescription</key>
+  <string>Jarvis braucht das Mikrofon, damit du mit ihm sprechen kannst.</string>
   <key>NSAppTransportSecurity</key>
   <dict>
     <!-- The desktop API URL is user-configurable, so it cannot be represented

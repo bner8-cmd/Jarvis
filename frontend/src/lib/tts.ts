@@ -36,6 +36,67 @@ let controller: AbortController | null = null;
 let token = 0;
 let healthProbe: Promise<void> | null = null;
 
+// ── Jarvis: built-in system voice (macOS / Windows), offline and free ──────
+// The server's TTS backends are either English-only (Kokoro) or need a paid
+// cloud key. When none of them is available, Jarvis speaks through the
+// operating system's own German voice via the Web Speech API instead.
+let useSystemVoice = false;
+// WebKit drops an utterance that is only referenced by the synthesizer; its
+// `end` event then never fires. Keep the active one alive here.
+let utterance: SpeechSynthesisUtterance | null = null;
+
+// Male German voices first (Jarvis is a butler), then the common defaults.
+const PREFERRED_GERMAN_VOICES = [
+  'Markus', 'Yannick', 'Viktor', 'Martin', 'Stefan',
+  'Anna', 'Helena', 'Petra', 'Hedda', 'Katja',
+];
+
+function systemSynth(): SpeechSynthesis | null {
+  try {
+    if (typeof window === 'undefined' || !('speechSynthesis' in window)) return null;
+    if (typeof SpeechSynthesisUtterance === 'undefined') return null;
+    return window.speechSynthesis;
+  } catch {
+    return null;
+  }
+}
+
+function loadSystemVoices(synth: SpeechSynthesis): Promise<SpeechSynthesisVoice[]> {
+  const now = synth.getVoices();
+  if (now.length > 0) return Promise.resolve(now);
+  // Voices load asynchronously on first access.
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      synth.removeEventListener('voiceschanged', finish);
+      resolve(synth.getVoices());
+    };
+    synth.addEventListener('voiceschanged', finish);
+    setTimeout(finish, 1500);
+  });
+}
+
+/** Best German voice installed on this computer, or null if there is none. */
+export function pickGermanVoice<V extends { name: string; lang: string }>(voices: V[]): V | null {
+  const german = voices.filter((v) => (v.lang || '').toLowerCase().replace('_', '-').startsWith('de'));
+  if (german.length === 0) return null;
+  for (const name of PREFERRED_GERMAN_VOICES) {
+    const hit = german.find((v) => v.name === name || v.name.startsWith(`${name} `));
+    if (hit) return hit;
+  }
+  return german.find((v) => v.lang.toLowerCase().replace('_', '-') === 'de-ch') ?? german[0];
+}
+
+/** Name of the system voice Jarvis would use, for the settings page. */
+export async function describeSystemVoice(): Promise<string | null> {
+  const synth = systemSynth();
+  if (!synth) return null;
+  const voice = pickGermanVoice(await loadSystemVoices(synth));
+  return voice ? `${voice.name} (${voice.lang})` : 'Standardstimme';
+}
+
 /** Only a stream ending in the active conversation may trigger autoplay. */
 export function shouldAutoplayFinishedReply(
   previousStreamingConversationId: string | null,
@@ -72,6 +133,13 @@ function teardown(): void {
     controller.abort();
     controller = null;
   }
+  if (utterance) {
+    // Detach first so the cancel below cannot report a bogus error.
+    utterance.onend = null;
+    utterance.onerror = null;
+    utterance = null;
+    systemSynth()?.cancel();
+  }
 }
 
 export const useTtsStore = create<TtsStore>((set, get) => ({
@@ -84,15 +152,16 @@ export const useTtsStore = create<TtsStore>((set, get) => ({
 
   ensureHealth: () => {
     if (healthProbe) return healthProbe;
+    // Server voice first; otherwise fall back to the computer's own voice.
+    const useServerOrSystem = (serverAvailable: boolean) => {
+      useSystemVoice = !serverAvailable && systemSynth() !== null;
+      const available = serverAvailable || useSystemVoice;
+      set({ available });
+      if (!available) healthProbe = null;
+    };
     healthProbe = fetchTtsHealth()
-      .then((health) => {
-        set({ available: health.available });
-        if (!health.available) healthProbe = null;
-      })
-      .catch(() => {
-        set({ available: false });
-        healthProbe = null;
-      });
+      .then((health) => useServerOrSystem(health.available === true))
+      .catch(() => useServerOrSystem(false));
     return healthProbe;
   },
 
@@ -108,6 +177,43 @@ export const useTtsStore = create<TtsStore>((set, get) => ({
     const mine = token;
     teardown();
     set({ state: 'loading', speakingId: id, error: null, errorId: null });
+
+    if (useSystemVoice) {
+      const synth = systemSynth();
+      if (!synth) {
+        set({ state: 'idle', speakingId: null, error: 'Keine Stimme auf diesem Computer gefunden', errorId: id });
+        return;
+      }
+      const voices = await loadSystemVoices(synth);
+      if (mine !== token) return;
+      const u = new SpeechSynthesisUtterance(trimmed);
+      const voice = pickGermanVoice(voices);
+      if (voice) {
+        u.voice = voice;
+        u.lang = voice.lang;
+      } else {
+        u.lang = 'de-DE';
+      }
+      u.onend = () => {
+        if (mine !== token) return;
+        utterance = null;
+        set({ state: 'idle', speakingId: null });
+      };
+      u.onerror = (ev) => {
+        if (mine !== token) return;
+        utterance = null;
+        if (ev.error === 'canceled' || ev.error === 'interrupted') {
+          set({ state: 'idle', speakingId: null });
+          return;
+        }
+        set({ state: 'idle', speakingId: null, error: `Vorlesen fehlgeschlagen (${ev.error})`, errorId: id });
+      };
+      utterance = u;
+      synth.cancel();
+      synth.speak(u);
+      set({ state: 'speaking', speakingId: id });
+      return;
+    }
 
     const ac = new AbortController();
     controller = ac;
@@ -159,6 +265,7 @@ export function __resetTtsForTests(): void {
   teardown();
   token = 0;
   healthProbe = null;
+  useSystemVoice = false;
   useTtsStore.setState({
     state: 'idle',
     speakingId: null,
