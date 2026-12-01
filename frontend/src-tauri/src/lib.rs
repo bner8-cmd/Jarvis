@@ -207,11 +207,39 @@ fn resolve_bin(name: &str) -> String {
         }
     }
 
-    // Jarvis: the Ollama sidecar bundled by Tauri (externalBin) lives next to
-    // the desktop executable (e.g. Jarvis.app/Contents/MacOS/ollama). Prefer
-    // it so a fresh install works without a separate Ollama install.
-    #[cfg(not(all(target_os = "windows", target_arch = "aarch64")))]
+    // Jarvis: prefer a complete Ollama installation (the official app or a
+    // package-manager install). It ships llama-server, the MLX runtime and the
+    // GPU libraries. The sidecar Tauri bundles (externalBin) is only the bare
+    // `ollama` binary and cannot run models on its own ("llama-server binary
+    // not found"), so it is the last resort.
     if name == "ollama" {
+        #[cfg(target_os = "macos")]
+        let full_installs = vec![
+            "/Applications/Ollama.app/Contents/Resources/ollama".to_string(),
+            format!("{home}/Applications/Ollama.app/Contents/Resources/ollama"),
+            "/opt/homebrew/bin/ollama".to_string(),
+            "/usr/local/bin/ollama".to_string(),
+        ];
+        #[cfg(target_os = "windows")]
+        let full_installs = {
+            let localappdata = std::env::var("LOCALAPPDATA").unwrap_or_default();
+            let programfiles = std::env::var("ProgramFiles").unwrap_or_default();
+            vec![
+                format!("{localappdata}\\Programs\\Ollama\\ollama.exe"),
+                format!("{programfiles}\\Ollama\\ollama.exe"),
+            ]
+        };
+        #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+        let full_installs = vec![
+            "/usr/local/bin/ollama".to_string(),
+            "/usr/bin/ollama".to_string(),
+        ];
+        for path in &full_installs {
+            if std::path::Path::new(path).is_file() {
+                return path.clone();
+            }
+        }
+        #[cfg(not(all(target_os = "windows", target_arch = "aarch64")))]
         if let Ok(exe) = std::env::current_exe() {
             if let Some(dir) = exe.parent() {
                 let file = if cfg!(target_os = "windows") {
@@ -1129,8 +1157,15 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
             s.detail = "KI-Antrieb wird gestartet...".into();
         }
 
+        // Jarvis: if an Ollama server already answers (e.g. the Ollama app,
+        // which starts with the computer), use it instead of spawning another.
+        let ollama_tags_url = format!("http://127.0.0.1:{}/api/tags", OLLAMA_PORT);
+        let already_running = wait_for_url(&ollama_tags_url, Duration::from_secs(2)).await;
+
         // Try the bundled sidecar first, fall back to system ollama
-        let ollama_child = {
+        let ollama_child = if already_running {
+            None
+        } else {
             let ollama_bin = resolve_bin("ollama");
             let mut sidecar_cmd = tokio::process::Command::new(&ollama_bin);
             sidecar_cmd

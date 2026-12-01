@@ -14,6 +14,11 @@ import { XRayFooter } from './XRayFooter';
 import { SpeakMessageButton } from './SpeakMessageButton';
 import type { ChatMessage } from '../../types';
 import { stripThinkTags } from '../../lib/message-text';
+import { ErrorExplainer } from '../ErrorExplainer';
+
+// Backend error replies (server/stream_bridge.py, server/routes.py) start
+// with this prefix; Jarvis shows them as clearly defined errors instead.
+const BACKEND_ERROR_PREFIX = /^\s*Sorry, an error occurred:\s*/;
 
 interface Props {
   message: ChatMessage;
@@ -174,7 +179,10 @@ export function MessageBubble({ message, isLive = false }: Props) {
       {message.audio?.url && <AudioPlayer src={message.audio.url} />}
 
       {/* Assistant message */}
-      {cleanContent && (
+      {cleanContent && BACKEND_ERROR_PREFIX.test(cleanContent) && (
+        <ErrorExplainer error={cleanContent.replace(BACKEND_ERROR_PREFIX, '')} />
+      )}
+      {cleanContent && !BACKEND_ERROR_PREFIX.test(cleanContent) && (
         <div className="prose max-w-none">
           <ReactMarkdown
             remarkPlugins={[remarkGfm, remarkMath]}

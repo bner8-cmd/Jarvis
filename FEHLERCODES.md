@@ -1,6 +1,6 @@
 # Jarvis – Fehlercodes
 
-Jeder Fehler in Jarvis erscheint mit einem Code (z. B. JV-101), einer klaren Erklärung und Lösungsschritten. Die Liste wird aus `frontend/src/lib/errors.ts` erzeugt.
+Jeder Fehler in Jarvis erscheint mit einem Code (z. B. JV-101), einer klaren Erklärung und Lösungsschritten. Die Liste wird aus `frontend/src/lib/errors.ts` erzeugt. Befehle sind für den Mac angegeben; unter Windows zeigt Jarvis die Windows-Variante.
 
 Bereiche:
 
@@ -16,17 +16,14 @@ Jarvis konnte seinen eingebauten KI-Antrieb nicht starten oder nicht erreichen.
 So behebst du es:
 
 1. Jarvis komplett beenden (Menüleiste → Reaktor-Symbol → "Jarvis beenden") und neu öffnen.
-2. Läuft daneben eine andere Ollama-App? Diese beenden und Jarvis neu öffnen.
-3. Hilft das nicht: Jarvis aus "Programme" löschen und die aktuelle Version aus den Releases neu installieren.
+2. Ist die Ollama-App installiert und gestartet? Falls nicht: den Befehl unten ausführen.
+3. Hilft das nicht: den Computer neu starten und danach zuerst Ollama, dann Jarvis öffnen.
 
-## JV-102 – Dieses Modell braucht Apples MLX-Technik
+Befehl fürs Terminal:
 
-Das gewählte Modell (z. B. aus der qwen3.5-Familie) läuft auf Apple-Chips nur mit MLX. Der in Jarvis eingebaute KI-Antrieb hat MLX nicht dabei.
-
-So behebst du es:
-
-1. Ein Modell ohne MLX-Pflicht wählen, z. B. qwen3:8b (16 GB Speicher) oder qwen3:14b (ab 24 GB).
-2. Mit Cmd + K das Modellfenster öffnen, unter "Download" das Modell laden und danach auswählen.
+```
+curl -fL -o /tmp/Ollama.dmg https://ollama.com/download/Ollama.dmg && hdiutil attach -nobrowse -quiet -mountpoint /tmp/ollama-dmg /tmp/Ollama.dmg && cp -R /tmp/ollama-dmg/Ollama.app /Applications/ && hdiutil detach -quiet /tmp/ollama-dmg && open -a Ollama && echo OK
+```
 
 ## JV-103 – Modell nicht gefunden
 
@@ -72,6 +69,22 @@ So behebst du es:
 
 1. Ein anderes Modell wählen, z. B. qwen3:8b.
 2. Jarvis neu starten und den Download nochmals versuchen.
+
+## JV-108 – KI-Antrieb ist unvollständig – Ollama-App fehlt
+
+Jarvis braucht die vollständige Ollama-App als KI-Antrieb. Der kleine, in Jarvis mitgelieferte Teil kann allein keine Modelle ausführen.
+
+So behebst du es:
+
+1. Jarvis beenden (Menüleiste → Reaktor-Symbol → "Jarvis beenden").
+2. Im Terminal den Befehl unten ausführen (lädt Ollama von ollama.com, installiert und startet es).
+3. Jarvis wieder öffnen. Ab jetzt startet Ollama automatisch mit deinem Computer.
+
+Befehl fürs Terminal:
+
+```
+curl -fL -o /tmp/Ollama.dmg https://ollama.com/download/Ollama.dmg && hdiutil attach -nobrowse -quiet -mountpoint /tmp/ollama-dmg /tmp/Ollama.dmg && cp -R /tmp/ollama-dmg/Ollama.app /Applications/ && hdiutil detach -quiet /tmp/ollama-dmg && open -a Ollama && echo OK
+```
 
 ## JV-201 – Hilfsprogramm "uv" fehlt
 

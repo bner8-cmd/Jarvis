@@ -35,6 +35,10 @@ interface Rule {
 const isWindows =
   typeof navigator !== 'undefined' && /Windows/i.test(navigator.userAgent || '');
 
+const OLLAMA_INSTALL_COMMAND = isWindows
+  ? 'winget install --id Ollama.Ollama -e'
+  : 'curl -fL -o /tmp/Ollama.dmg https://ollama.com/download/Ollama.dmg && hdiutil attach -nobrowse -quiet -mountpoint /tmp/ollama-dmg /tmp/Ollama.dmg && cp -R /tmp/ollama-dmg/Ollama.app /Applications/ && hdiutil detach -quiet /tmp/ollama-dmg && open -a Ollama && echo OK';
+
 const SETUP_SCRIPT_HINT = isWindows
   ? 'Das Vorbereitungs-Skript "windows-vorbereitung.ps1" aus den Jarvis-Releases nochmals ausführen und den PC neu starten.'
   : 'Das Vorbereitungs-Skript "mac-vorbereitung.sh" aus den Jarvis-Releases nochmals ausführen (Terminal: bash und die Datei hineinziehen).';
@@ -43,15 +47,19 @@ const SETUP_SCRIPT_HINT = isWindows
 const RULES: Rule[] = [
   // --- KI-Modelle / Ollama -------------------------------------------------
   {
-    code: 'JV-102',
-    match: /requires MLX support|MLX runtime is not available/i,
-    title: 'Dieses Modell braucht Apples MLX-Technik',
+    code: 'JV-108',
+    match: /llama-server binary not found|runner.*not found|requires MLX support|MLX runtime is not available|no compatible (GPU|runner)/i,
+    title: 'KI-Antrieb ist unvollständig – Ollama-App fehlt',
     what:
-      'Das gewählte Modell (z. B. aus der qwen3.5-Familie) läuft auf Apple-Chips nur mit MLX. Der in Jarvis eingebaute KI-Antrieb hat MLX nicht dabei.',
+      'Jarvis braucht die vollständige Ollama-App als KI-Antrieb. Der kleine, in Jarvis mitgelieferte Teil kann allein keine Modelle ausführen.',
     fix: [
-      'Ein Modell ohne MLX-Pflicht wählen, z. B. qwen3:8b (16 GB Speicher) oder qwen3:14b (ab 24 GB).',
-      'Mit Cmd + K das Modellfenster öffnen, unter "Download" das Modell laden und danach auswählen.',
+      'Jarvis beenden (Menüleiste → Reaktor-Symbol → "Jarvis beenden").',
+      isWindows
+        ? 'In PowerShell den Befehl unten ausführen (installiert Ollama).'
+        : 'Im Terminal den Befehl unten ausführen (lädt Ollama von ollama.com, installiert und startet es).',
+      'Jarvis wieder öffnen. Ab jetzt startet Ollama automatisch mit deinem Computer.',
     ],
+    command: OLLAMA_INSTALL_COMMAND,
   },
   {
     code: 'JV-103',
@@ -90,9 +98,10 @@ const RULES: Rule[] = [
     what: 'Jarvis konnte seinen eingebauten KI-Antrieb nicht starten oder nicht erreichen.',
     fix: [
       'Jarvis komplett beenden (Menüleiste → Reaktor-Symbol → "Jarvis beenden") und neu öffnen.',
-      'Läuft daneben eine andere Ollama-App? Diese beenden und Jarvis neu öffnen.',
-      'Hilft das nicht: Jarvis aus "Programme" löschen und die aktuelle Version aus den Releases neu installieren.',
+      'Ist die Ollama-App installiert und gestartet? Falls nicht: den Befehl unten ausführen.',
+      'Hilft das nicht: den Computer neu starten und danach zuerst Ollama, dann Jarvis öffnen.',
     ],
+    command: OLLAMA_INSTALL_COMMAND,
   },
   {
     code: 'JV-106',

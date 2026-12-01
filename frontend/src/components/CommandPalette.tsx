@@ -14,9 +14,8 @@ import {
 
 /** Popular models that users can download from the catalogue. */
 const CATALOGUE_MODELS = [
-  // Jarvis: Qwen3 (GGUF) models run in the bundled Ollama on every platform.
-  // Qwen3.5 needs Apple's MLX runtime on Apple Silicon, which the bundled
-  // Ollama does not ship (error JV-102).
+  // Jarvis: Qwen3 (GGUF) models run with the standard Ollama app on every
+  // platform (see error JV-108 if the Ollama app is missing).
   { id: 'qwen3:0.6b', size: '~0.5 GB', desc: 'Qwen 3 0.6B – sehr schnell, Notfall-Modell' },
   { id: 'qwen3:1.7b', size: '~1.4 GB', desc: 'Qwen 3 1.7B – ab 8 GB Speicher' },
   { id: 'qwen3:4b', size: '~2.5 GB', desc: 'Qwen 3 4B – ab 8 GB Speicher' },
