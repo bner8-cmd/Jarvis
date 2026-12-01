@@ -46,10 +46,24 @@ let useSystemVoice = false;
 let utterance: SpeechSynthesisUtterance | null = null;
 
 // Male German voices first (Jarvis is a butler), then the common defaults.
+// Reed, Rocko, Eddy and Grandpa ship with macOS in every language, so a male
+// voice is available without downloading anything.
 const PREFERRED_GERMAN_VOICES = [
-  'Markus', 'Yannick', 'Viktor', 'Martin', 'Stefan',
+  'Markus', 'Yannick', 'Viktor', 'Martin', 'Stefan', 'Reed', 'Rocko', 'Eddy', 'Grandpa',
   'Anna', 'Helena', 'Petra', 'Hedda', 'Katja',
 ];
+
+/** Voice the user picked in Settings ('' = automatic). */
+export function chosenVoiceName(): string {
+  try {
+    const raw = localStorage.getItem('openjarvis-settings');
+    if (!raw) return '';
+    const name = JSON.parse(raw).voiceName;
+    return typeof name === 'string' ? name : '';
+  } catch {
+    return '';
+  }
+}
 
 function systemSynth(): SpeechSynthesis | null {
   try {
@@ -79,7 +93,11 @@ function loadSystemVoices(synth: SpeechSynthesis): Promise<SpeechSynthesisVoice[
 }
 
 /** Best German voice installed on this computer, or null if there is none. */
-export function pickGermanVoice<V extends { name: string; lang: string }>(voices: V[]): V | null {
+export function pickGermanVoice<V extends { name: string; lang: string }>(voices: V[], chosen = ''): V | null {
+  if (chosen) {
+    const exact = voices.find((v) => v.name === chosen);
+    if (exact) return exact;
+  }
   const german = voices.filter((v) => (v.lang || '').toLowerCase().replace('_', '-').startsWith('de'));
   if (german.length === 0) return null;
   for (const name of PREFERRED_GERMAN_VOICES) {
@@ -93,8 +111,28 @@ export function pickGermanVoice<V extends { name: string; lang: string }>(voices
 export async function describeSystemVoice(): Promise<string | null> {
   const synth = systemSynth();
   if (!synth) return null;
-  const voice = pickGermanVoice(await loadSystemVoices(synth));
+  const voice = pickGermanVoice(await loadSystemVoices(synth), chosenVoiceName());
   return voice ? `${voice.name} (${voice.lang})` : 'Standardstimme';
+}
+
+/** German voices installed on this computer, for the voice picker. */
+export async function listGermanVoices(): Promise<{ name: string; lang: string }[]> {
+  const synth = systemSynth();
+  if (!synth) return [];
+  const voices = await loadSystemVoices(synth);
+  const seen = new Set<string>();
+  return voices
+    .filter((v) => (v.lang || '').toLowerCase().replace('_', '-').startsWith('de'))
+    .filter((v) => (seen.has(v.name) ? false : (seen.add(v.name), true)))
+    .map((v) => ({ name: v.name, lang: v.lang }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** Speak a short sample with the current voice (Settings preview). */
+export async function previewVoice(): Promise<void> {
+  const tts = useTtsStore.getState();
+  await tts.ensureHealth();
+  await useTtsStore.getState().speak('voice-preview', 'Guten Tag, Sir. Ich bin Jarvis, Ihr persönlicher Assistent.');
 }
 
 /** Only a stream ending in the active conversation may trigger autoplay. */
@@ -187,7 +225,7 @@ export const useTtsStore = create<TtsStore>((set, get) => ({
       const voices = await loadSystemVoices(synth);
       if (mine !== token) return;
       const u = new SpeechSynthesisUtterance(trimmed);
-      const voice = pickGermanVoice(voices);
+      const voice = pickGermanVoice(voices, chosenVoiceName());
       if (voice) {
         u.voice = voice;
         u.lang = voice.lang;

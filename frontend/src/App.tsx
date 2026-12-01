@@ -59,6 +59,13 @@ export default function App() {
     else if (settings.theme === 'light') root.classList.add('light');
   }, [settings.theme]);
 
+  // Jarvis: apply the font size from Settings. The UI is sized in rem, so the
+  // root font size scales the whole app.
+  useEffect(() => {
+    const sizes: Record<string, string> = { small: '14px', default: '16px', large: '18px' };
+    document.documentElement.style.fontSize = sizes[settings.fontSize] ?? '16px';
+  }, [settings.fontSize]);
+
   // Sync overlay conversations into the main app
   const importOverlay = useAppStore((s) => s.importOverlayConversation);
   useEffect(() => {

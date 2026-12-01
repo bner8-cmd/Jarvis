@@ -22,11 +22,11 @@ describe('Settings memory status', () => {
     );
 
     expect(failed).toContain('Missing Authorization header (HTTP 401)');
-    expect(failed).toContain('Retry');
-    expect(failed).toContain('Unavailable');
+    expect(failed).toContain('Nochmals');
+    expect(failed).toContain('Nicht erreichbar');
     expect(failed).not.toContain('Unable to reach memory service');
-    expect(recovered).toContain('sqlite backend — 3 entries');
-    expect(recovered).not.toContain('Retry');
+    expect(recovered).toContain('3 Einträge');
+    expect(recovered).not.toContain('Nochmals');
     expect(recovered).not.toContain('Missing Authorization header');
   });
 
@@ -38,8 +38,8 @@ describe('Settings memory status', () => {
       />,
     );
 
-    expect(html).toContain('Memory is not configured');
-    expect(html).toContain('Not configured');
-    expect(html).not.toContain('0 entries');
+    expect(html).toContain('Gedächtnis ist nicht eingerichtet');
+    expect(html).toContain('Nicht eingerichtet');
+    expect(html).not.toContain('0 Einträge');
   });
 });
