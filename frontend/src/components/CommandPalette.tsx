@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { Search, Cpu, X, Download, Loader2, Trash2, Check, Cloud, Key, Eye, EyeOff } from 'lucide-react';
 import { useAppStore } from '../lib/store';
+import { ErrorExplainer } from './ErrorExplainer';
 import {
   pullModel,
   deleteModel,
@@ -13,13 +14,15 @@ import {
 
 /** Popular models that users can download from the catalogue. */
 const CATALOGUE_MODELS = [
-  { id: 'qwen3.5:0.8b', size: '~1 GB', desc: 'Qwen 3.5 0.8B — fast, lightweight' },
-  { id: 'qwen3.5:2b', size: '~2.7 GB', desc: 'Qwen 3.5 2B' },
-  { id: 'qwen3.5:4b', size: '~3.4 GB', desc: 'Qwen 3.5 4B — recommended default' },
-  { id: 'qwen3.5:9b', size: '~6.6 GB', desc: 'Qwen 3.5 9B' },
-  { id: 'qwen3.5:27b', size: '~17 GB', desc: 'Qwen 3.5 27B' },
-  { id: 'qwen3.5:35b', size: '~24 GB', desc: 'Qwen 3.5 35B' },
-  { id: 'qwen3.5:122b', size: '~81 GB', desc: 'Qwen 3.5 122B — largest' },
+  // Jarvis: Qwen3 (GGUF) models run in the bundled Ollama on every platform.
+  // Qwen3.5 needs Apple's MLX runtime on Apple Silicon, which the bundled
+  // Ollama does not ship (error JV-102).
+  { id: 'qwen3:0.6b', size: '~0.5 GB', desc: 'Qwen 3 0.6B – sehr schnell, Notfall-Modell' },
+  { id: 'qwen3:1.7b', size: '~1.4 GB', desc: 'Qwen 3 1.7B – ab 8 GB Speicher' },
+  { id: 'qwen3:4b', size: '~2.5 GB', desc: 'Qwen 3 4B – ab 8 GB Speicher' },
+  { id: 'qwen3:8b', size: '~5.2 GB', desc: 'Qwen 3 8B – empfohlen ab 16 GB Speicher' },
+  { id: 'qwen3:14b', size: '~9.3 GB', desc: 'Qwen 3 14B – ab 24 GB Speicher' },
+  { id: 'qwen3:32b', size: '~20 GB', desc: 'Qwen 3 32B – ab 48 GB Speicher' },
   { id: 'llama3.3:latest', size: '~4.9 GB', desc: 'Llama 3.3 8B' },
   { id: 'mistral:latest', size: '~4.1 GB', desc: 'Mistral 7B' },
   { id: 'gemma3:latest', size: '~3.3 GB', desc: 'Gemma 3 4B' },
@@ -338,18 +341,18 @@ export function CommandPalette() {
 
         {/* Status messages */}
         {pullError && (
-          <div className="px-4 py-2 text-xs" style={{ color: 'var(--color-error)', background: 'rgba(220,38,38,0.05)' }}>
-            {pullError}
+          <div className="px-3 py-2">
+            <ErrorExplainer error={pullError} compact />
           </div>
         )}
         {pullSuccess && (
           <div className="px-4 py-2 text-xs flex items-center gap-1.5" style={{ color: 'var(--color-success)', background: 'color-mix(in srgb, var(--color-success) 5%, transparent)' }}>
-            <Check size={12} /> Downloaded {pullSuccess} successfully
+            <Check size={12} /> {pullSuccess} erfolgreich heruntergeladen
           </div>
         )}
         {tab === 'cloud' && cloudKeyError && (
-          <div className="px-4 py-2 text-xs" style={{ color: 'var(--color-error)', background: 'rgba(220,38,38,0.05)' }}>
-            {cloudKeyError}
+          <div className="px-3 py-2">
+            <ErrorExplainer error={cloudKeyError} compact />
           </div>
         )}
 

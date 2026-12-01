@@ -16,21 +16,25 @@ const DESKTOP_UV_SYNC_COMMAND: &str =
     "uv sync --python cpython-3.12-windows-x86_64-none --extra desktop --extra inference-cloud --extra inference-google --group desktop-native --inexact";
 
 /// Small, fast model used when startup needs a default Ollama tag.
-const STARTUP_MODEL: &str = "qwen3.5:4b";
+const STARTUP_MODEL: &str = "qwen3:4b";
 
 /// Tiny fallback model if even the startup model can't be pulled.
 const FALLBACK_MODEL: &str = "qwen3:0.6b";
 
-/// Qwen3.5 model variants, ordered smallest to largest.
+/// Local model variants, ordered smallest to largest.
 /// Each entry is (ollama_tag, approximate_download_size_gb, min_ram_gb).
+///
+/// Jarvis uses the Qwen3 (GGUF) family: it runs in the bundled Ollama on
+/// macOS, Windows and Linux. Qwen3.5 requires Apple's MLX runtime on Apple
+/// Silicon, which the bundled Ollama sidecar does not ship ("this model
+/// requires MLX support"), so it is not offered as a default.
 const QWEN35_MODELS: &[(&str, f64, f64)] = &[
-    ("qwen3.5:0.8b", 1.0, 4.0),
-    ("qwen3.5:2b", 2.7, 6.0),
-    ("qwen3.5:4b", 3.4, 8.0),
-    ("qwen3.5:9b", 6.6, 12.0),
-    ("qwen3.5:27b", 17.0, 24.0),
-    ("qwen3.5:35b", 24.0, 32.0),
-    ("qwen3.5:122b", 81.0, 96.0),
+    ("qwen3:0.6b", 0.5, 4.0),
+    ("qwen3:1.7b", 1.4, 6.0),
+    ("qwen3:4b", 2.5, 8.0),
+    ("qwen3:8b", 5.2, 14.0),
+    ("qwen3:14b", 9.3, 24.0),
+    ("qwen3:32b", 20.0, 48.0),
 ];
 
 /// Get total system RAM in GB.
@@ -91,16 +95,12 @@ fn models_that_fit_in(ram_gb: f64) -> Vec<&'static str> {
         .collect()
 }
 
-/// The default local model: the second-largest Qwen3.5 model that fits in
-/// `ram_gb`. Falls back to the only fitting model, or FALLBACK_MODEL if none
-/// fit. Deliberately NOT the largest — leaves RAM headroom for the OS/app.
+/// The default local model: the largest model whose (already conservative)
+/// `min_ram_gb` fits in `ram_gb`, or FALLBACK_MODEL if none fit. The RAM
+/// thresholds in QWEN35_MODELS include headroom for the OS and the app.
 fn default_local_model(ram_gb: f64) -> &'static str {
     let fitting = models_that_fit_in(ram_gb);
-    match fitting.len() {
-        0 => FALLBACK_MODEL,
-        1 => fitting[0],
-        n => fitting[n - 2],
-    }
+    fitting.last().copied().unwrap_or(FALLBACK_MODEL)
 }
 
 /// A resolved boot plan derived purely from the inference config + RAM.
@@ -200,6 +200,26 @@ fn resolve_bin(name: &str) -> String {
         if let Ok(exe) = std::env::current_exe() {
             if let Some(dir) = exe.parent() {
                 let sidecar = dir.join("ollama.exe");
+                if sidecar.is_file() {
+                    return sidecar.to_string_lossy().into_owned();
+                }
+            }
+        }
+    }
+
+    // Jarvis: the Ollama sidecar bundled by Tauri (externalBin) lives next to
+    // the desktop executable (e.g. Jarvis.app/Contents/MacOS/ollama). Prefer
+    // it so a fresh install works without a separate Ollama install.
+    #[cfg(not(all(target_os = "windows", target_arch = "aarch64")))]
+    if name == "ollama" {
+        if let Ok(exe) = std::env::current_exe() {
+            if let Some(dir) = exe.parent() {
+                let file = if cfg!(target_os = "windows") {
+                    "ollama.exe"
+                } else {
+                    "ollama"
+                };
+                let sidecar = dir.join(file);
                 if sidecar.is_file() {
                     return sidecar.to_string_lossy().into_owned();
                 }
@@ -816,7 +836,20 @@ async fn pull_model(model: &str) -> Result<(), String> {
         .await
         .map_err(|e| format!("Pull request failed: {}", e))?;
     if !resp.status().is_success() {
-        return Err(format!("Pull returned status {}", resp.status()));
+        // Ollama explains the reason in a JSON body ({"error": "..."}), e.g.
+        // "this model requires MLX support". Surface it instead of only the
+        // HTTP status so the UI can show a clear explanation (errors.ts).
+        let status = resp.status();
+        let body = resp.text().await.unwrap_or_default();
+        let reason = serde_json::from_str::<serde_json::Value>(&body)
+            .ok()
+            .and_then(|v| v.get("error").and_then(|e| e.as_str()).map(str::to_string))
+            .unwrap_or_else(|| body.trim().chars().take(300).collect());
+        return Err(if reason.is_empty() {
+            format!("Pull returned status {}", status)
+        } else {
+            format!("Pull returned status {}: {}", status, reason)
+        });
     }
     Ok(())
 }
@@ -1093,7 +1126,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
         {
             let mut s = status.lock().await;
             s.phase = "ollama".into();
-            s.detail = "Starting inference engine...".into();
+            s.detail = "KI-Antrieb wird gestartet...".into();
         }
 
         // Try the bundled sidecar first, fall back to system ollama
@@ -1120,14 +1153,18 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
         let ollama_url = format!("http://127.0.0.1:{}/api/tags", OLLAMA_PORT);
         if !wait_for_url(&ollama_url, Duration::from_secs(30)).await {
             let mut s = status.lock().await;
-            s.error = Some("Could not start Ollama. Install it from https://ollama.com".into());
+            s.error = Some(format!(
+                "Could not start Ollama (bundled engine: {}). Nothing answered on 127.0.0.1:{} within 30 seconds.",
+                resolve_bin("ollama"),
+                OLLAMA_PORT
+            ));
             return;
         }
 
         {
             let mut s = status.lock().await;
             s.ollama_ready = true;
-            s.detail = "Inference engine ready.".into();
+            s.detail = "KI-Antrieb bereit.".into();
         }
 
         // Phase 2: Resolve one model to serve. Prefer an installed model on
@@ -1139,7 +1176,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
         {
             let mut s = status.lock().await;
             s.phase = "model".into();
-            s.detail = format!("Checking for {}...", model);
+            s.detail = format!("Suche Modell {}...", model);
         }
 
         let installed_models = ollama_model_names().await;
@@ -1150,7 +1187,10 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
         } else {
             {
                 let mut s = status.lock().await;
-                s.detail = format!("Downloading {}... (this may take a minute)", model);
+                s.detail = format!(
+                    "Lade Modell {} herunter... (kann einige Minuten dauern)",
+                    model
+                );
             }
             match pull_model(&model).await {
                 Ok(()) => model.clone(),
@@ -1167,7 +1207,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
                     } else {
                         {
                             let mut s = status.lock().await;
-                            s.detail = format!("Downloading {}...", FALLBACK_MODEL);
+                            s.detail = format!("Lade Ersatz-Modell {} herunter...", FALLBACK_MODEL);
                         }
                         if let Err(e2) = pull_model(FALLBACK_MODEL).await {
                             if let Some(installed) =
@@ -1189,7 +1229,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
 
         if resolved_model != model {
             let mut s = status.lock().await;
-            s.detail = format!("Using installed model {}.", resolved_model);
+            s.detail = format!("Verwende installiertes Modell {}.", resolved_model);
         }
 
         serve_model_override = Some(resolved_model.clone());
@@ -1208,7 +1248,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
         {
             let mut s = status.lock().await;
             s.model_ready = true;
-            s.detail = "Model ready.".into();
+            s.detail = "Modell bereit.".into();
         }
     } else {
         // Custom OpenAI-compatible endpoint: never start Ollama, never download.
@@ -1220,7 +1260,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
         {
             let mut s = status.lock().await;
             s.phase = "model".into();
-            s.detail = format!("Connecting to {}...", host);
+            s.detail = format!("Verbinde mit {}...", host);
         }
         if host.is_empty() || !endpoint_reachable(&host, Duration::from_secs(15)).await {
             let mut s = status.lock().await;
@@ -1249,7 +1289,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
             let mut s = status.lock().await;
             s.ollama_ready = true;
             s.model_ready = true;
-            s.detail = "Connected to custom endpoint.".into();
+            s.detail = "Mit eigenem Server verbunden.".into();
         }
     }
 
@@ -1257,7 +1297,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
     {
         let mut s = status.lock().await;
         s.phase = "server".into();
-        s.detail = "Starting API server...".into();
+        s.detail = "Jarvis-Server wird gestartet...".into();
     }
 
     let uv_bin = resolve_bin("uv");
@@ -1531,7 +1571,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
     // boot so users don't restart the app thinking it's stuck.
     {
         let mut s = status.lock().await;
-        s.detail = "Installing dependencies (uv sync — may take 1-2 min on first boot)...".into();
+        s.detail = "Installiere Jarvis-Pakete (beim ersten Start einige Minuten)...".into();
     }
     let mut sync_cmd = tokio::process::Command::new(&uv_bin);
     sync_cmd
@@ -1581,7 +1621,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
 
     {
         let mut s = status.lock().await;
-        s.detail = "Verifying Rust extension (openjarvis_rust)...".into();
+        s.detail = "Prüfe Rust-Baustein (openjarvis_rust)...".into();
     }
     if let Err(err) = verify_openjarvis_rust_extension(root, &uv_bin).await {
         let mut s = status.lock().await;
@@ -1591,7 +1631,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
 
     {
         let mut s = status.lock().await;
-        s.detail = format!("Starting API server from {}...", root.display());
+        s.detail = format!("Starte Jarvis-Server aus {}...", root.display());
     }
 
     let mut cmd = tokio::process::Command::new(&uv_bin);
@@ -1742,7 +1782,7 @@ async fn boot_backend(backend: SharedBackend, status: SharedStatus) {
         let mut s = status.lock().await;
         s.server_ready = true;
         s.phase = "ready".into();
-        s.detail = "All systems ready.".into();
+        s.detail = "Alle Systeme bereit.".into();
     }
 
     // Phase 4: done. We intentionally do NOT auto-pull the rest of the
@@ -3729,12 +3769,12 @@ mod tests {
 
     #[test]
     fn default_local_model_picks_second_largest_that_fits() {
-        // QWEN35_MODELS min_ram ladder: 4,6,8,12,24,32,96 GB
-        assert_eq!(default_local_model(4.0), "qwen3.5:0.8b"); // only one fits
-        assert_eq!(default_local_model(8.0), "qwen3.5:2b"); // fits 0.8/2/4 → 2nd-largest
-        assert_eq!(default_local_model(16.0), "qwen3.5:4b"); // fits ..9b → 2nd-largest
-        assert_eq!(default_local_model(32.0), "qwen3.5:27b"); // fits 0.8/2/4/9/27/35b → 2nd-largest is 27b
-        assert_eq!(default_local_model(128.0), "qwen3.5:35b"); // fits all → 2nd-largest
+        // Jarvis ladder (min RAM): 4, 6, 8, 14, 24, 48 GB → largest that fits
+        assert_eq!(default_local_model(4.0), "qwen3:0.6b");
+        assert_eq!(default_local_model(8.0), "qwen3:4b");
+        assert_eq!(default_local_model(16.0), "qwen3:8b");
+        assert_eq!(default_local_model(32.0), "qwen3:14b");
+        assert_eq!(default_local_model(128.0), "qwen3:32b");
     }
 
     #[test]
@@ -3923,7 +3963,7 @@ mod tests {
         };
         let plan = boot_plan(&cfg, 16.0);
         assert!(plan.launch_ollama);
-        assert_eq!(plan.model_to_pull.as_deref(), Some("qwen3.5:4b"));
+        assert_eq!(plan.model_to_pull.as_deref(), Some("qwen3:8b"));
         assert!(plan.engine_host.is_none());
         assert!(plan
             .serve_args

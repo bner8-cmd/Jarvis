@@ -11,6 +11,7 @@ import { useAppStore } from '../lib/store';
 import { isEmbedOnlyModel } from '../lib/model-capabilities';
 import { InferenceRecoveryButton, InferenceSourceSetup } from './InferenceSourceSetup';
 import { ArcReactor } from './ArcReactor';
+import { ErrorExplainer } from './ErrorExplainer';
 
 const STEPS = [
   { key: 'ollama_ready', label: 'KI-Antrieb', icon: Cpu, detail: 'Ollama wird gestartet...' },
@@ -209,27 +210,11 @@ export function SetupScreen({ onReady }: { onReady: () => void }) {
         </div>
 
         {/* Error */}
-        {status?.error && (
-          <div
-            className="flex items-start gap-3 px-4 py-3 rounded-xl text-sm"
-            style={{
-              background: 'color-mix(in srgb, var(--color-error) 10%, transparent)',
-              border: '1px solid color-mix(in srgb, var(--color-error) 20%, transparent)',
-              color: 'var(--color-error)',
-            }}
-          >
-            <XCircle size={16} className="shrink-0 mt-0.5" />
-            <span style={{ wordBreak: 'break-word', overflowWrap: 'anywhere' }}>{status.error}</span>
-          </div>
-        )}
+        {status?.error && <ErrorExplainer error={status.error} />}
 
         {recoveryError && (
-          <div
-            role="alert"
-            className="mt-3 px-4 py-3 rounded-xl text-sm"
-            style={{ color: 'var(--color-error)' }}
-          >
-            {recoveryError}
+          <div className="mt-3">
+            <ErrorExplainer error={recoveryError} />
           </div>
         )}
 
