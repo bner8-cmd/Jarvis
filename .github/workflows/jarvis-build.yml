@@ -151,6 +151,36 @@ jobs:
           cat frontend/src-tauri/tauri.release.conf.json
 
       - name: Jarvis bauen und als Release veroeffentlichen
+        id: build
+        # Der Mac-Schritt "DMG erstellen" scheitert auf GitHub gelegentlich
+        # zufaellig ("hdiutil: Resource busy"). Dann folgt unten ein zweiter Versuch.
+        continue-on-error: ${{ runner.os == 'macOS' }}
+        uses: tauri-apps/tauri-action@v1
+        timeout-minutes: 120
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Die App laedt ihr Python-Backend beim ersten Start aus DIESEM
+          # Repository (nicht aus dem Original-OpenJarvis).
+          JARVIS_BACKEND_REPO: https://github.com/${{ github.repository }}.git
+        with:
+          projectPath: frontend
+          tauriScript: npx tauri
+          releaseId: ${{ needs.release.outputs.release_id }}
+          uploadUpdaterJson: false
+          args: ${{ matrix.args }} --config src-tauri/tauri.release.conf.json
+
+      - name: Haengende Disk-Images loesen (nur nach Mac-Fehler)
+        if: runner.os == 'macOS' && steps.build.outcome == 'failure'
+        shell: bash
+        run: |
+          sleep 20
+          for d in $(hdiutil info | grep -o '^/dev/disk[0-9]*' | sort -u); do
+            hdiutil detach "$d" -force || true
+          done
+          rm -rf frontend/src-tauri/target/universal-apple-darwin/release/bundle/dmg
+
+      - name: Jarvis bauen – zweiter Versuch (nur nach Mac-Fehler)
+        if: runner.os == 'macOS' && steps.build.outcome == 'failure'
         uses: tauri-apps/tauri-action@v1
         timeout-minutes: 120
         env:
