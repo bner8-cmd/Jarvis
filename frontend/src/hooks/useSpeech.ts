@@ -65,7 +65,9 @@ export function useSpeech() {
         chunksRef.current = [];
 
         try {
-          const result = await transcribeAudio(blob);
+          const ext = blob.type.includes('mp4') ? 'mp4' : blob.type.includes('ogg') ? 'ogg' : 'webm';
+          // German is fixed: auto-detection mistakes Swiss German for English.
+          const result = await transcribeAudio(blob, `diktat.${ext}`, { language: 'de', hotwords: 'Jarvis' });
           setState('idle');
           resolve(result.text);
         } catch (err) {

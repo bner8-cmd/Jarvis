@@ -13,7 +13,16 @@ const apiTarget = process.env.OPENJARVIS_VITE_PROXY_TARGET
   || process.env.VITE_API_URL
   || 'http://localhost:8000';
 
+// Jarvis: folder of this repository for the "Jetzt aktualisieren" button in
+// Settings. Only for builds on a Mac outside of GitHub Actions (CI is set
+// there); the button stays hidden in the GitHub releases.
+const jarvisRepoDir = process.env.VITE_JARVIS_REPO_DIR
+  || (process.platform === 'darwin' && !process.env.CI ? path.resolve(import.meta.dirname, '..') : '');
+
 export default defineConfig({
+  define: {
+    'import.meta.env.VITE_JARVIS_REPO_DIR': JSON.stringify(jarvisRepoDir),
+  },
   resolve: {
     alias: {
       '@': path.resolve(import.meta.dirname, './src'),
