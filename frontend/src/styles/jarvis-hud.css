@@ -1,0 +1,171 @@
+/*
+ * J.A.R.V.I.S. — Iron-Man-HUD theme.
+ * Loaded after index.css and overrides the dark design tokens with a deep
+ * navy / arc-reactor cyan palette, adds a HUD grid background, glow effects
+ * and the reactor animations used by components/ArcReactor.tsx.
+ */
+
+@layer base {
+  .dark,
+  :root:not(.light) {
+    --color-bg: #03070d;
+    --color-bg-secondary: #07111c;
+    --color-bg-tertiary: #0c1a29;
+    --color-surface: #061019;
+    --color-sidebar: rgba(4, 12, 21, 0.78);
+    --color-border: rgba(70, 215, 255, 0.16);
+    --color-border-subtle: rgba(70, 215, 255, 0.08);
+
+    --color-text: #e4f8ff;
+    --color-text-secondary: #84b4c8;
+    --color-text-tertiary: #4d7487;
+    --color-text-inverse: #03070d;
+
+    --color-accent: #3fe0ff;
+    --color-accent-hover: #8af0ff;
+    --color-accent-subtle: rgba(63, 224, 255, 0.11);
+    --color-accent-glow: rgba(63, 224, 255, 0.45);
+
+    /* Iron-Man red/gold as secondary accents */
+    --color-accent-amber: #ffb547;
+    --color-accent-amber-hover: #ffc978;
+    --color-accent-amber-subtle: rgba(255, 181, 71, 0.12);
+    --color-accent-purple: #ff5a5f;
+    --color-accent-purple-hover: #ff7d81;
+    --color-accent-purple-subtle: rgba(255, 90, 95, 0.12);
+    --color-accent-blue-subtle: rgba(63, 224, 255, 0.12);
+
+    --color-success: #39f2a5;
+    --color-warning: #ffb547;
+    --color-error: #ff4d5e;
+
+    --color-code-bg: #040c15;
+    --color-input-bg: rgba(5, 16, 27, 0.85);
+    --color-input-border: rgba(63, 224, 255, 0.28);
+
+    --color-user-bubble: rgba(63, 224, 255, 0.13);
+    --color-user-bubble-text: #e9fbff;
+    --color-on-accent: #03070d;
+    --color-disabled-bg: #0b1824;
+
+    --shadow-sm: 0 0 0 1px rgba(63, 224, 255, 0.06), 0 1px 2px rgb(0 0 0 / 0.5);
+    --shadow-md: 0 0 18px -6px rgba(63, 224, 255, 0.35), 0 0 0 1px rgba(63, 224, 255, 0.08);
+    --shadow-lg: 0 0 40px -10px rgba(63, 224, 255, 0.45), 0 0 0 1px rgba(63, 224, 255, 0.12);
+
+    color-scheme: dark;
+  }
+
+  /* HUD backdrop: soft reactor glow, fine grid and faint scanlines */
+  .dark body,
+  :root:not(.light) body {
+    background-color: var(--color-bg);
+    background-image:
+      radial-gradient(ellipse 70% 55% at 50% 38%, rgba(63, 224, 255, 0.10), transparent 70%),
+      radial-gradient(ellipse 40% 30% at 100% 100%, rgba(255, 90, 95, 0.06), transparent 70%),
+      linear-gradient(rgba(63, 224, 255, 0.045) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(63, 224, 255, 0.045) 1px, transparent 1px);
+    background-size: 100% 100%, 100% 100%, 42px 42px, 42px 42px;
+    background-attachment: fixed;
+  }
+
+  .dark body::after,
+  :root:not(.light) body::after {
+    content: '';
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 9999;
+    background: repeating-linear-gradient(
+      to bottom,
+      rgba(255, 255, 255, 0.018) 0px,
+      rgba(255, 255, 255, 0.018) 1px,
+      transparent 1px,
+      transparent 3px
+    );
+  }
+
+  .dark h1, .dark h2, .dark h3,
+  :root:not(.light) h1, :root:not(.light) h2, :root:not(.light) h3 {
+    font-family: var(--font-display);
+    letter-spacing: 0.02em;
+  }
+
+  .dark ::selection,
+  :root:not(.light) ::selection {
+    background-color: var(--color-accent);
+    color: var(--color-on-accent);
+  }
+
+  /* Glowing focus for inputs */
+  .dark textarea:focus, .dark input:focus,
+  :root:not(.light) textarea:focus, :root:not(.light) input:focus {
+    outline: none;
+  }
+
+  .dark ::-webkit-scrollbar-thumb,
+  :root:not(.light) ::-webkit-scrollbar-thumb {
+    background: rgba(63, 224, 255, 0.25);
+  }
+}
+
+/* ---- Arc reactor ---------------------------------------------------- */
+.jarvis-reactor {
+  overflow: visible;
+  filter: drop-shadow(0 0 10px var(--color-accent-glow)) drop-shadow(0 0 28px var(--color-accent-glow));
+}
+.jarvis-reactor .jr-spin-slow,
+.jarvis-reactor .jr-spin-rev,
+.jarvis-reactor .jr-pulse {
+  transform-box: view-box;
+  transform-origin: 100px 100px;
+}
+.jarvis-reactor .jr-spin-slow { animation: jr-spin 28s linear infinite; }
+.jarvis-reactor .jr-spin-rev  { animation: jr-spin 14s linear infinite reverse; }
+.jarvis-reactor .jr-pulse     { animation: jr-pulse 3.2s ease-in-out infinite; }
+.jarvis-reactor.is-still .jr-spin-slow,
+.jarvis-reactor.is-still .jr-spin-rev,
+.jarvis-reactor.is-still .jr-pulse { animation: none; }
+.jarvis-reactor.is-still { filter: drop-shadow(0 0 5px var(--color-accent-glow)); }
+
+@keyframes jr-spin { to { transform: rotate(360deg); } }
+@keyframes jr-pulse {
+  0%, 100% { opacity: 0.85; transform: scale(1); }
+  50% { opacity: 1; transform: scale(1.08); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .jarvis-reactor .jr-spin-slow,
+  .jarvis-reactor .jr-spin-rev,
+  .jarvis-reactor .jr-pulse { animation: none; }
+}
+
+/* ---- Wordmark & HUD helpers ------------------------------------------ */
+.jarvis-wordmark {
+  font-family: var(--font-display);
+  font-weight: 700;
+  font-size: 0.95rem;
+  letter-spacing: 0.28em;
+  color: var(--color-accent);
+  text-shadow: 0 0 10px var(--color-accent-glow);
+}
+
+.jarvis-hud-label {
+  font-family: var(--font-hud);
+  font-size: 0.68rem;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--color-text-tertiary);
+}
+
+.jarvis-hud-panel {
+  position: relative;
+  border: 1px solid var(--color-border);
+  background: linear-gradient(180deg, rgba(63, 224, 255, 0.05), rgba(63, 224, 255, 0.01));
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-md);
+}
+
+.jarvis-glow-text {
+  color: var(--color-text);
+  text-shadow: 0 0 14px var(--color-accent-glow);
+}

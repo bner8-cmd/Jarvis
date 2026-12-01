@@ -1,0 +1,178 @@
+name: Jarvis bauen (Mac + Windows)
+
+# So startest du einen Build:
+#   GitHub -> dein Jarvis-Repository -> Reiter "Actions"
+#   -> links "Jarvis bauen (Mac + Windows)" -> rechts "Run workflow".
+# Nach ca. 30-60 Minuten liegen die Installer unter "Releases".
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: jarvis-build-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Release vorbereiten
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      release_id: ${{ steps.create.outputs.id }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Version bestimmen
+        id: version
+        shell: bash
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="1.0.${GITHUB_RUN_NUMBER}"
+          fi
+          if [[ ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Version muss die Form 1.2.3 haben (Tag v1.2.3), erhalten: $VERSION"
+            exit 1
+          fi
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "Jarvis-Version: $VERSION"
+
+      - name: Release mit Vorbereitungs-Skripten anlegen
+        id: create
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          TAG="jarvis-v${VERSION}"
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" --draft \
+              --title "Jarvis ${VERSION}" \
+              --notes-file jarvis-setup/RELEASE-NOTES.md
+          fi
+          gh release upload "$TAG" \
+            jarvis-setup/mac-vorbereitung.sh \
+            jarvis-setup/windows-vorbereitung.ps1 \
+            --repo "$GITHUB_REPOSITORY" --clobber
+          ID=$(gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json databaseId --jq .databaseId)
+          echo "id=$ID" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: ${{ matrix.name }}
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Mac (Apple Silicon + Intel)
+            platform: macos-15
+            args: '--target universal-apple-darwin'
+            ollama: universal-apple-darwin
+          - name: Windows (x64)
+            platform: windows-latest
+            args: ''
+            ollama: x86_64-pc-windows-msvc
+
+    runs-on: ${{ matrix.platform }}
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Node.js einrichten
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - name: npm-Version festlegen
+        run: npm install --global npm@11.19.0
+
+      - name: Frontend-Abhaengigkeiten installieren
+        working-directory: frontend
+        run: npm ci
+
+      - name: Rust einrichten
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.platform == 'macos-15' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - name: Rust-Cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: 'frontend/src-tauri -> target'
+
+      - name: Ollama (lokale KI-Engine) herunterladen
+        shell: bash
+        run: |
+          cd frontend/src-tauri/scripts && chmod +x download-ollama.sh
+          ./download-ollama.sh "${{ matrix.ollama }}"
+          if [[ "${{ matrix.platform }}" == "macos-15" ]]; then
+            # Tauri baut beide Mac-Architekturen einzeln und fuegt sie dann
+            # zusammen; das Ollama-Archiv enthaelt bereits beide.
+            BIN="../binaries/ollama-universal-apple-darwin"
+            for arch in aarch64 x86_64; do
+              cp "$BIN" "../binaries/ollama-${arch}-apple-darwin"
+            done
+          fi
+          ls -la ../binaries
+
+      - name: Build-Konfiguration schreiben
+        shell: bash
+        env:
+          VERSION: ${{ needs.release.outputs.version }}
+          REPO: ${{ github.repository }}
+        run: |
+          node <<'NODE'
+          const { writeFileSync } = require('node:fs');
+          const config = {
+            version: process.env.VERSION,
+            bundle: {
+              createUpdaterArtifacts: false,
+              externalBin: ['binaries/ollama'],
+            },
+            plugins: {
+              updater: {
+                endpoints: [
+                  `https://github.com/${process.env.REPO}/releases/latest/download/latest.json`,
+                ],
+              },
+            },
+          };
+          writeFileSync('frontend/src-tauri/tauri.release.conf.json', JSON.stringify(config, null, 2));
+          NODE
+          cat frontend/src-tauri/tauri.release.conf.json
+
+      - name: Jarvis bauen und als Release veroeffentlichen
+        uses: tauri-apps/tauri-action@v1
+        timeout-minutes: 120
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # Die App laedt ihr Python-Backend beim ersten Start aus DIESEM
+          # Repository (nicht aus dem Original-OpenJarvis).
+          JARVIS_BACKEND_REPO: https://github.com/${{ github.repository }}.git
+        with:
+          projectPath: frontend
+          tauriScript: npx tauri
+          releaseId: ${{ needs.release.outputs.release_id }}
+          uploadUpdaterJson: false
+          args: ${{ matrix.args }} --config src-tauri/tauri.release.conf.json
+
+  publish:
+    name: Release veroeffentlichen
+    needs: [release, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Entwurf freigeben
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release edit "jarvis-v${{ needs.release.outputs.version }}" \
+            --repo "$GITHUB_REPOSITORY" --draft=false --latest
