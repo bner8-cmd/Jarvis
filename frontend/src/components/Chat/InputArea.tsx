@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback, useEffect } from 'react';
-import { Send, Square, Paperclip, Search } from 'lucide-react';
+import { Send, Square, Paperclip, Search, Headphones } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAppStore, generateId } from '../../lib/store';
 import { streamChat, streamResearch } from '../../lib/sse';
@@ -14,6 +14,8 @@ import {
 } from '../../lib/chat-telemetry';
 import { MicButton } from './MicButton';
 import { useSpeech } from '../../hooks/useSpeech';
+import { useLiveConversation } from '../../hooks/useLiveConversation';
+import { useLiveStore } from '../../lib/live';
 import type {
   ChatMessage,
   MessageTelemetry,
@@ -145,6 +147,18 @@ export function InputArea() {
   // Set when a voice transcript lands in the input; the effect below then
   // sends it once React has rendered the new input value.
   const voiceSendRef = useRef(false);
+
+  // Jarvis: live conversation ("Gesprächsmodus") – talk without clicking.
+  const liveWanted = useLiveStore((s) => s.wanted);
+  useLiveConversation((text) => {
+    voiceSendRef.current = true;
+    setInput(text);
+  });
+  const toggleLive = useCallback(() => {
+    const live = useLiveStore.getState();
+    if (live.wanted) live.stop();
+    else live.start();
+  }, []);
 
   const handleMicClick = useCallback(async () => {
     if (speechState === 'recording') {
@@ -631,6 +645,21 @@ export function InputArea() {
           </button>
         ) : (
           <div className="flex items-center gap-1">
+            <button
+              onClick={toggleLive}
+              disabled={!speechAvailable && !liveWanted}
+              aria-pressed={liveWanted}
+              title={liveWanted ? 'Gesprächsmodus beenden'
+                : speechAvailable ? 'Gesprächsmodus: einfach sprechen, Jarvis antwortet laut'
+                  : 'Spracherkennung nicht eingerichtet'}
+              className="p-2 rounded-xl transition-colors shrink-0 cursor-pointer disabled:opacity-30 disabled:cursor-default"
+              style={{
+                background: liveWanted ? 'var(--color-accent)' : 'transparent',
+                color: liveWanted ? 'var(--color-bg)' : 'var(--color-text-secondary)',
+              }}
+            >
+              <Headphones size={16} />
+            </button>
             <MicButton
               state={speechState}
               onClick={handleMicClick}

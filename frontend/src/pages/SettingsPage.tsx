@@ -33,13 +33,25 @@ import {
   isTauri,
   type MemoryStats,
 } from '../lib/api';
-import { describeSystemVoice, listGermanVoices, previewVoice } from '../lib/tts';
+import { describeSystemVoice, listGermanVoices, previewVoice, usesMacVoices, voiceLabel } from '../lib/tts';
 
 // Jarvis: GitHub repository whose releases are the app's updates.
 const JARVIS_RELEASES_API = 'https://api.github.com/repos/bner8-cmd/Jarvis/releases/latest';
 const JARVIS_RELEASES_PAGE = 'https://github.com/bner8-cmd/Jarvis/releases/latest';
 
 const CLOUD_KEY_STATUS_CHANGED = 'openjarvis-cloud-key-status-changed';
+
+/** True if version `a` (e.g. "1.0.10") is newer than `b`. */
+export function isNewerVersion(a: string, b: string): boolean {
+  const pa = a.split('.').map((n) => parseInt(n, 10) || 0);
+  const pb = b.split('.').map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i += 1) {
+    const x = pa[i] ?? 0;
+    const y = pb[i] ?? 0;
+    if (x !== y) return x > y;
+  }
+  return false;
+}
 
 /** Open a web page in the normal browser (the desktop window cannot). */
 async function openExternal(url: string): Promise<void> {
@@ -313,12 +325,45 @@ export function SettingsPage() {
   // Jarvis: the computer's own German voice, used when no server voice exists.
   const [systemVoice, setSystemVoice] = useState<string | null>(null);
   const [germanVoices, setGermanVoices] = useState<{ name: string; lang: string }[]>([]);
+  const [macVoices, setMacVoices] = useState(false);
   const [saved, setSaved] = useState(false);
 
   // Jarvis: updates are the GitHub releases of Ben's repository. The built-in
   // auto-updater is not set up for them, so check the latest release directly.
   const [updateCheckState, setUpdateCheckState] = useState<'idle' | 'checking' | 'available' | 'latest' | 'error'>('idle');
   const [updateInfo, setUpdateInfo] = useState('');
+
+  // Jarvis: local build on this Mac (only in builds made by jarvis-update.sh).
+  const repoDir = import.meta.env.VITE_JARVIS_REPO_DIR || '';
+  const [selfUpdateState, setSelfUpdateState] = useState<'idle' | 'building' | 'installing' | 'error' | 'done'>('idle');
+  const [selfUpdateLog, setSelfUpdateLog] = useState('');
+
+  const handleSelfUpdate = useCallback(async () => {
+    if (!repoDir) return;
+    const script = `${repoDir}/jarvis-setup/jarvis-update.sh`;
+    const clean = (t: string) => t.replace(/\x1b\[[0-9;]*m/g, '').trim();
+    setSelfUpdateState('building');
+    setSelfUpdateLog('');
+    try {
+      const { Command } = await import('@tauri-apps/plugin-shell');
+      const out = await Command.create('jarvis-update-build', [script, '--build-only']).execute();
+      const text = clean(`${out.stdout}\n${out.stderr}`);
+      if (out.code !== 0) {
+        setSelfUpdateState('error');
+        setSelfUpdateLog(text.split('\n').slice(-25).join('\n'));
+        return;
+      }
+      setSelfUpdateLog(text.split('\n').slice(-12).join('\n'));
+      setSelfUpdateState('installing');
+      // Runs on in the background, replaces the app and starts it again.
+      await Command.create('jarvis-update-install', [script, '--install-only']).execute();
+      const { exit } = await import('@tauri-apps/plugin-process');
+      await exit(0);
+    } catch (e: any) {
+      setSelfUpdateState('error');
+      setSelfUpdateLog(`JV-415 Aktualisieren konnte nicht gestartet werden: ${e?.message ?? String(e)}`);
+    }
+  }, [repoDir]);
 
   const handleCheckNow = useCallback(async () => {
     setUpdateCheckState('checking');
@@ -335,7 +380,7 @@ export function SettingsPage() {
       } catch {
         current = '';
       }
-      if (latest && current && latest !== current) {
+      if (latest && current && isNewerVersion(latest, current)) {
         setUpdateCheckState('available');
         setUpdateInfo(`Neue Version ${latest} verfügbar (du hast ${current}).`);
       } else {
@@ -392,6 +437,9 @@ export function SettingsPage() {
     listGermanVoices()
       .then(setGermanVoices)
       .catch(() => setGermanVoices([]));
+    usesMacVoices()
+      .then(setMacVoices)
+      .catch(() => setMacVoices(false));
   }, []);
 
   const showSaved = () => {
@@ -712,7 +760,12 @@ export function SettingsPage() {
                 />
               </button>
             </SettingRow>
-            <SettingRow label="Stimme" description="Mit dieser Stimme liest Jarvis seine Antworten vor">
+            <SettingRow
+              label="Stimme"
+              description={ttsBackend?.available
+                ? 'Mit dieser Stimme liest Jarvis seine Antworten vor'
+                : systemVoice ? `Wird verwendet: ${systemVoice}` : 'Mit dieser Stimme liest Jarvis seine Antworten vor'}
+            >
               <div className="flex items-center gap-2">
                 <span
                   className="w-2 h-2 rounded-full"
@@ -724,43 +777,71 @@ export function SettingsPage() {
                   <span className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
                     {`${ttsBackend.backend}${ttsBackend.voice_id ? ` / ${ttsBackend.voice_id}` : ''}`}
                   </span>
-                ) : germanVoices.length > 0 ? (
-                  <>
-                    <select
-                      aria-label="Stimme"
-                      value={settings.voiceName}
-                      onChange={(e) => {
-                        updateSettings({ voiceName: e.target.value });
-                        showSaved();
-                        describeSystemVoice().then(setSystemVoice).catch(() => {});
-                      }}
-                      className="text-sm px-3 py-1.5 rounded-lg outline-none cursor-pointer max-w-[14rem]"
-                      style={{
-                        background: 'var(--color-bg-secondary)',
-                        color: 'var(--color-text)',
-                        border: '1px solid var(--color-border)',
-                      }}
-                    >
-                      <option value="">Automatisch (männlich bevorzugt)</option>
-                      {germanVoices.map((v) => (
-                        <option key={v.name} value={v.name}>{v.name}</option>
-                      ))}
-                    </select>
-                    <button
-                      onClick={() => { void previewVoice(); }}
-                      className="text-xs px-3 py-1.5 rounded-lg cursor-pointer"
-                      style={{ background: 'var(--color-bg-tertiary)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}
-                    >
-                      Probehören
-                    </button>
-                  </>
+                ) : systemVoice ? (
+                  <button
+                    onClick={() => { void previewVoice(); }}
+                    className="text-xs px-3 py-1.5 rounded-lg cursor-pointer"
+                    style={{ background: 'var(--color-bg-tertiary)', border: '1px solid var(--color-border)', color: 'var(--color-text)' }}
+                  >
+                    Probehören
+                  </button>
                 ) : (
                   <span className="text-xs" style={{ color: 'var(--color-text-secondary)' }}>
-                    {ttsBackend === null ? 'Wird geprüft...' : systemVoice ? `Computerstimme: ${systemVoice}` : 'Keine Stimme gefunden'}
+                    {ttsBackend === null ? 'Wird geprüft...' : 'Keine Stimme gefunden'}
                   </span>
                 )}
               </div>
             </SettingRow>
+            {!ttsBackend?.available && germanVoices.length > 0 && (
+              <div className="py-3" style={{ borderBottom: '1px solid var(--color-border-subtle)' }}>
+                <div className="text-xs mb-2" style={{ color: 'var(--color-text-tertiary)' }}>
+                  Deutsche Stimmen auf diesem Mac – zum Auswählen anklicken:
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {[{ name: '', label: 'Automatisch (männlich bevorzugt)' }, ...germanVoices.map((v) => ({ name: v.name, label: voiceLabel(v.name) }))].map((v) => {
+                    const active = settings.voiceName === v.name;
+                    return (
+                      <button
+                        key={v.name || 'auto'}
+                        aria-pressed={active}
+                        onClick={() => {
+                          updateSettings({ voiceName: v.name });
+                          showSaved();
+                          describeSystemVoice().then(setSystemVoice).catch(() => {});
+                          void previewVoice();
+                        }}
+                        className="text-xs px-3 py-1.5 rounded-lg cursor-pointer"
+                        style={{
+                          background: active ? 'var(--color-accent)' : 'var(--color-bg-tertiary)',
+                          color: active ? 'var(--color-bg)' : 'var(--color-text)',
+                          border: '1px solid var(--color-border)',
+                        }}
+                      >
+                        {v.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+            {!ttsBackend?.available && systemVoice && !macVoices && (
+              <SettingRow
+                label="Stimmlage"
+                description={`${settings.voicePitch.toFixed(1)} – tiefer klingt männlicher, 1.0 = normal`}
+              >
+                <input
+                  type="range"
+                  min="0.5"
+                  max="1.5"
+                  step="0.1"
+                  value={settings.voicePitch}
+                  aria-label="Stimmlage"
+                  onChange={(e) => { updateSettings({ voicePitch: parseFloat(e.target.value) }); showSaved(); }}
+                  onMouseUp={() => { void previewVoice(); }}
+                  className="w-32 cursor-pointer accent-[var(--color-accent)]"
+                />
+              </SettingRow>
+            )}
             <SettingRow label="Spracherkennung" description="Wandelt deine Sprache in Text um (Whisper, läuft lokal)">
               <div className="flex items-center gap-2">
                 <span
@@ -828,6 +909,39 @@ export function SettingsPage() {
 
           {/* Updates */}
           <Section title="Aktualisierungen">
+            {repoDir && (
+              <>
+                <SettingRow
+                  label="Jarvis aktualisieren"
+                  description={selfUpdateState === 'building'
+                    ? 'Neue Änderungen werden übernommen und Jarvis wird gebaut (1–3 Minuten) ...'
+                    : selfUpdateState === 'installing'
+                      ? 'Fertig gebaut – Jarvis startet gleich neu ...'
+                      : selfUpdateState === 'error'
+                        ? 'Das Update hat nicht geklappt. Die bisherige Version läuft weiter.'
+                        : 'Übernimmt neue Änderungen (GitHub und .patch-Dateien in Downloads), baut Jarvis neu und startet es.'}
+                >
+                  <button
+                    onClick={() => { void handleSelfUpdate(); }}
+                    disabled={selfUpdateState === 'building' || selfUpdateState === 'installing'}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-colors"
+                    style={{ background: 'var(--color-accent)', color: 'var(--color-bg)', border: '1px solid var(--color-border)', cursor: 'pointer' }}
+                  >
+                    <RefreshCw size={12} className={selfUpdateState === 'building' || selfUpdateState === 'installing' ? 'animate-spin' : ''} />
+                    {selfUpdateState === 'building' ? 'Baue ...' : selfUpdateState === 'installing' ? 'Starte neu ...' : 'Jetzt aktualisieren'}
+                  </button>
+                </SettingRow>
+                {selfUpdateLog && (
+                  <pre
+                    aria-label="Update-Protokoll"
+                    className="text-[11px] mt-2 p-3 rounded-lg whitespace-pre-wrap break-words max-h-64 overflow-y-auto"
+                    style={{ background: 'var(--color-bg-secondary)', color: selfUpdateState === 'error' ? 'var(--color-error)' : 'var(--color-text-secondary)', border: '1px solid var(--color-border)' }}
+                  >
+                    {selfUpdateLog}
+                  </pre>
+                )}
+              </>
+            )}
             <SettingRow label="Nach Updates suchen" description={updateInfo || 'Schaut auf GitHub nach, ob es eine neuere Jarvis-Version gibt'}>
               <div className="flex items-center gap-2">
                 {updateCheckState === 'available' && (

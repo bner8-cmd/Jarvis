@@ -169,3 +169,28 @@
   color: var(--color-text);
   text-shadow: 0 0 14px var(--color-accent-glow);
 }
+
+/* Jarvis: live conversation (Gesprächsmodus) ------------------------------ */
+.jarvis-live-reactor {
+  transition: transform 80ms linear, filter 200ms ease;
+  filter: drop-shadow(0 0 24px color-mix(in srgb, var(--color-accent) 55%, transparent));
+}
+.jarvis-live-reactor.is-speaking {
+  animation: jarvis-live-talk 0.42s ease-in-out infinite alternate;
+  filter: drop-shadow(0 0 42px color-mix(in srgb, var(--color-accent) 85%, transparent));
+}
+.jarvis-live-reactor.is-thinking {
+  animation: jarvis-live-think 1.4s ease-in-out infinite;
+}
+@keyframes jarvis-live-talk {
+  from { transform: scale(0.97); }
+  to   { transform: scale(1.12); }
+}
+@keyframes jarvis-live-think {
+  0%, 100% { opacity: 1; }
+  50%      { opacity: 0.55; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .jarvis-live-reactor.is-speaking,
+  .jarvis-live-reactor.is-thinking { animation: none; }
+}

@@ -131,3 +131,12 @@ learning.db
 minion_logs/
 *.oj-debug.json
 oj-debug.*.json
+
+# Jarvis: lokaler Bau auf dem Mac (jarvis-setup/jarvis-update.sh)
+frontend/src-tauri/binaries/
+frontend/src-tauri/tauri.local.conf.json
+frontend/src-tauri/tauri.release.conf.json
+.jarvis-letztes-update
+jarvis-update.log
+jarvis-install.log
+.jarvis-gebaut

@@ -110,6 +110,8 @@ interface Settings {
   voiceAutoplay: boolean;
   // Jarvis: name of the computer voice for read-aloud ('' = automatic).
   voiceName: string;
+  // Jarvis: pitch of the computer voice (0.5 = deep, 1 = normal).
+  voicePitch: number;
   // IANA time zone for dates in answers; '' = this device's zone.
   timeZone: string;
 }
@@ -128,6 +130,7 @@ function loadSettings(): Settings {
     voiceOutputEnabled: false,
     voiceAutoplay: false,
     voiceName: '',
+    voicePitch: 1,
     timeZone: '',
   };
   try {

@@ -41,28 +41,90 @@ let healthProbe: Promise<void> | null = null;
 // cloud key. When none of them is available, Jarvis speaks through the
 // operating system's own German voice via the Web Speech API instead.
 let useSystemVoice = false;
+let useMacSay = false;
 // WebKit drops an utterance that is only referenced by the synthesizer; its
 // `end` event then never fires. Keep the active one alive here.
 let utterance: SpeechSynthesisUtterance | null = null;
 
+// On the Mac the web view only offers some voices (often just "Anna"). The
+// male German voices that ship with macOS (Reed, Rocko, Eddy, Grandpa) are
+// only reachable through the system's own `say` command, so the desktop app
+// speaks through it whenever it has German voices.
+type SystemVoice = { name: string; lang: string };
+let sayVoicesPromise: Promise<SystemVoice[]> | null = null;
+let sayChild: { kill: () => Promise<void> } | null = null;
+
+function isTauriApp(): boolean {
+  return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+}
+
+function isMac(): boolean {
+  return typeof navigator !== 'undefined' && /Mac/i.test(navigator.platform || navigator.userAgent || '');
+}
+
+function isGerman(v: { lang: string }): boolean {
+  return (v.lang || '').toLowerCase().replace('_', '-').startsWith('de');
+}
+
+/** Parse `say -v '?'` output: "Eddy (Deutsch (Deutschland)) de_DE    # Hallo!" */
+export function parseSayVoices(out: string): SystemVoice[] {
+  const voices: SystemVoice[] = [];
+  for (const line of out.split('\n')) {
+    const m = line.match(/^(.+?)\s+([a-z]{2,3}_[A-Za-z0-9]{2,4})\s+#/);
+    if (m) voices.push({ name: m[1].trim(), lang: m[2].replace('_', '-') });
+  }
+  return voices;
+}
+
+function loadSayVoices(): Promise<SystemVoice[]> {
+  if (!isTauriApp() || !isMac()) return Promise.resolve([]);
+  if (!sayVoicesPromise) {
+    sayVoicesPromise = (async () => {
+      try {
+        const { Command } = await import('@tauri-apps/plugin-shell');
+        const out = await Command.create('say', ['-v', '?']).execute();
+        return out.code === 0 ? parseSayVoices(out.stdout).filter(isGerman) : [];
+      } catch {
+        return [];
+      }
+    })();
+  }
+  return sayVoicesPromise;
+}
+
+/** Short name for the voice picker: "Eddy (Deutsch (Deutschland))" -> "Eddy". */
+export function voiceLabel(name: string): string {
+  const short = name.split(' (')[0].trim();
+  return short || name;
+}
+
 // Male German voices first (Jarvis is a butler), then the common defaults.
-// Reed, Rocko, Eddy and Grandpa ship with macOS in every language, so a male
-// voice is available without downloading anything.
+// Reed, Rocko, Eddy and Grandpa ship with macOS, so a male voice is
+// available without downloading anything.
 const PREFERRED_GERMAN_VOICES = [
   'Markus', 'Yannick', 'Viktor', 'Martin', 'Stefan', 'Reed', 'Rocko', 'Eddy', 'Grandpa',
   'Anna', 'Helena', 'Petra', 'Hedda', 'Katja',
 ];
 
-/** Voice the user picked in Settings ('' = automatic). */
-export function chosenVoiceName(): string {
+function storedSettings(): Record<string, unknown> {
   try {
     const raw = localStorage.getItem('openjarvis-settings');
-    if (!raw) return '';
-    const name = JSON.parse(raw).voiceName;
-    return typeof name === 'string' ? name : '';
+    return raw ? JSON.parse(raw) : {};
   } catch {
-    return '';
+    return {};
   }
+}
+
+/** Voice the user picked in Settings ('' = automatic). */
+export function chosenVoiceName(): string {
+  const name = storedSettings().voiceName;
+  return typeof name === 'string' ? name : '';
+}
+
+/** Voice pitch from Settings, clamped to what browsers accept. */
+export function chosenVoicePitch(): number {
+  const pitch = Number(storedSettings().voicePitch);
+  return Number.isFinite(pitch) && pitch > 0 ? Math.min(2, Math.max(0.1, pitch)) : 1;
 }
 
 function systemSynth(): SpeechSynthesis | null {
@@ -109,6 +171,11 @@ export function pickGermanVoice<V extends { name: string; lang: string }>(voices
 
 /** Name of the system voice Jarvis would use, for the settings page. */
 export async function describeSystemVoice(): Promise<string | null> {
+  const say = await loadSayVoices();
+  if (say.length > 0) {
+    const voice = pickGermanVoice(say, chosenVoiceName());
+    return voice ? voiceLabel(voice.name) : 'Standardstimme';
+  }
   const synth = systemSynth();
   if (!synth) return null;
   const voice = pickGermanVoice(await loadSystemVoices(synth), chosenVoiceName());
@@ -117,15 +184,20 @@ export async function describeSystemVoice(): Promise<string | null> {
 
 /** German voices installed on this computer, for the voice picker. */
 export async function listGermanVoices(): Promise<{ name: string; lang: string }[]> {
+  const say = await loadSayVoices();
   const synth = systemSynth();
-  if (!synth) return [];
-  const voices = await loadSystemVoices(synth);
+  const voices: SystemVoice[] = say.length > 0 ? say : synth ? await loadSystemVoices(synth) : [];
   const seen = new Set<string>();
   return voices
-    .filter((v) => (v.lang || '').toLowerCase().replace('_', '-').startsWith('de'))
+    .filter(isGerman)
     .filter((v) => (seen.has(v.name) ? false : (seen.add(v.name), true)))
     .map((v) => ({ name: v.name, lang: v.lang }))
     .sort((a, b) => a.name.localeCompare(b.name));
+}
+
+/** True when Jarvis speaks through the Mac's own voices (no pitch control). */
+export async function usesMacVoices(): Promise<boolean> {
+  return (await loadSayVoices()).length > 0;
 }
 
 /** Speak a short sample with the current voice (Settings preview). */
@@ -171,6 +243,11 @@ function teardown(): void {
     controller.abort();
     controller = null;
   }
+  if (sayChild) {
+    const child = sayChild;
+    sayChild = null;
+    void child.kill().catch(() => {});
+  }
   if (utterance) {
     // Detach first so the cancel below cannot report a bogus error.
     utterance.onend = null;
@@ -191,9 +268,10 @@ export const useTtsStore = create<TtsStore>((set, get) => ({
   ensureHealth: () => {
     if (healthProbe) return healthProbe;
     // Server voice first; otherwise fall back to the computer's own voice.
-    const useServerOrSystem = (serverAvailable: boolean) => {
-      useSystemVoice = !serverAvailable && systemSynth() !== null;
-      const available = serverAvailable || useSystemVoice;
+    const useServerOrSystem = async (serverAvailable: boolean) => {
+      useMacSay = !serverAvailable && (await loadSayVoices()).length > 0;
+      useSystemVoice = !serverAvailable && !useMacSay && systemSynth() !== null;
+      const available = serverAvailable || useMacSay || useSystemVoice;
       set({ available });
       if (!available) healthProbe = null;
     };
@@ -216,6 +294,42 @@ export const useTtsStore = create<TtsStore>((set, get) => ({
     teardown();
     set({ state: 'loading', speakingId: id, error: null, errorId: null });
 
+    if (useMacSay) {
+      const voice = pickGermanVoice(await loadSayVoices(), chosenVoiceName());
+      if (mine !== token) return;
+      try {
+        const { Command } = await import('@tauri-apps/plugin-shell');
+        // "--" ends the options, so a reply that starts with "-" is still read aloud.
+        const cmd = Command.create('say', voice ? ['-v', voice.name, '--', trimmed] : ['--', trimmed]);
+        cmd.on('close', () => {
+          if (mine !== token) return;
+          sayChild = null;
+          set({ state: 'idle', speakingId: null });
+        });
+        cmd.on('error', (msg) => {
+          if (mine !== token) return;
+          sayChild = null;
+          set({ state: 'idle', speakingId: null, error: `Vorlesen fehlgeschlagen (${msg})`, errorId: id });
+        });
+        const child = await cmd.spawn();
+        if (mine !== token) {
+          void child.kill().catch(() => {});
+          return;
+        }
+        sayChild = child;
+        set({ state: 'speaking', speakingId: id });
+      } catch (err) {
+        if (mine !== token) return;
+        set({
+          state: 'idle',
+          speakingId: null,
+          error: `Vorlesen fehlgeschlagen (${err instanceof Error ? err.message : String(err)})`,
+          errorId: id,
+        });
+      }
+      return;
+    }
+
     if (useSystemVoice) {
       const synth = systemSynth();
       if (!synth) {
@@ -232,6 +346,7 @@ export const useTtsStore = create<TtsStore>((set, get) => ({
       } else {
         u.lang = 'de-DE';
       }
+      u.pitch = chosenVoicePitch();
       u.onend = () => {
         if (mine !== token) return;
         utterance = null;
@@ -304,6 +419,8 @@ export function __resetTtsForTests(): void {
   token = 0;
   healthProbe = null;
   useSystemVoice = false;
+  useMacSay = false;
+  sayVoicesPromise = null;
   useTtsStore.setState({
     state: 'idle',
     speakingId: null,

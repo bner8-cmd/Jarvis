@@ -22,7 +22,24 @@
     {
       "identifier": "shell:allow-execute",
       "allow": [
-        { "name": "binaries/ollama", "sidecar": true, "args": true }
+        { "name": "binaries/ollama", "sidecar": true, "args": true },
+        { "name": "say", "cmd": "/usr/bin/say", "args": true },
+        {
+          "name": "jarvis-update-build",
+          "cmd": "/bin/bash",
+          "args": [{ "validator": "^/.+/jarvis-setup/jarvis-update\\.sh$" }, "--build-only"]
+        },
+        {
+          "name": "jarvis-update-install",
+          "cmd": "/bin/bash",
+          "args": [{ "validator": "^/.+/jarvis-setup/jarvis-update\\.sh$" }, "--install-only"]
+        }
+      ]
+    },
+    {
+      "identifier": "shell:allow-spawn",
+      "allow": [
+        { "name": "say", "cmd": "/usr/bin/say", "args": true }
       ]
     }
   ]
