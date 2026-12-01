@@ -516,7 +516,14 @@ export const useAppStore = create<AppState>((set, get) => {
         return { models };
       }),
     setModelsLoading: (loading: boolean) => set({ modelsLoading: loading }),
-    setSelectedModel: (model: string) => set({ selectedModel: model }),
+    // Jarvis: remember the model the user picked (persisted in settings), so
+    // the next app start begins with it instead of the first listed model.
+    setSelectedModel: (model: string) => {
+      set({ selectedModel: model });
+      if (model && !isEmbedOnlyModel(model) && get().settings.defaultModel !== model) {
+        get().updateSettings({ defaultModel: model });
+      }
+    },
     setServerInfo: (info: ServerInfo | null) => set({ serverInfo: info }),
     setSavings: (data: SavingsData | null) => set({ savings: data }),
     incrementSavings: (usage: TokenUsage) => {
