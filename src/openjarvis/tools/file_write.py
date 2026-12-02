@@ -63,6 +63,8 @@ class FileWriteTool(BaseTool):
                 "required": ["path", "content"],
             },
             category="filesystem",
+            # Jarvis: writing files on the user's computer asks first.
+            requires_confirmation=True,
             required_capabilities=["file:write"],
         )
 

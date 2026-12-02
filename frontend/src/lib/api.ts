@@ -1264,3 +1264,32 @@ export async function setInferenceSource(
 export const stageInferenceSource = (
   src: InferenceSource & { apiKey?: string },
 ): Promise<void> => setInferenceSource(src, { pending: true });
+
+// ---------------------------------------------------------------------------
+// Jarvis: confirmations for actions on this computer (Ja/Nein)
+// ---------------------------------------------------------------------------
+
+export interface ToolConfirmation {
+  id: string;
+  tool: string;
+  description: string;
+  arguments: Record<string, string | number | boolean>;
+  created_at: number;
+  expires_in: number;
+}
+
+export async function fetchPendingConfirmations(): Promise<ToolConfirmation[]> {
+  const res = await apiFetch(`/v1/confirmations/pending`);
+  if (!res.ok) return [];
+  const data = await res.json();
+  return Array.isArray(data.pending) ? data.pending : [];
+}
+
+export async function answerConfirmation(id: string, approve: boolean): Promise<void> {
+  const res = await apiFetch(`/v1/confirmations/${encodeURIComponent(id)}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ approve }),
+  });
+  if (!res.ok) throw new Error(`Antwort nicht angekommen (${res.status})`);
+}

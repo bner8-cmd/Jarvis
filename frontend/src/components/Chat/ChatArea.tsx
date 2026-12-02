@@ -8,6 +8,7 @@ import { shouldAutoplayFinishedReply, useTtsStore } from '../../lib/tts';
 import { stripThinkTags } from '../../lib/message-text';
 import { ArcReactor } from '../ArcReactor';
 import { LiveOverlay } from './LiveOverlay';
+import { ConfirmDialog } from './ConfirmDialog';
 import { PanelRightOpen, PanelRightClose, Database, MessageSquare, X } from 'lucide-react';
 import { listConnectors } from '../../lib/connectors-api';
 
@@ -153,6 +154,7 @@ export function ChatArea() {
   return (
     <div className="flex flex-col h-full relative">
       <LiveOverlay />
+      <ConfirmDialog />
       {/* Toggle bar */}
       <div className="flex items-center justify-end px-3 py-1.5 shrink-0">
         <button

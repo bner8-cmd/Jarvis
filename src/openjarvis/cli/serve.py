@@ -26,7 +26,12 @@ from openjarvis.intelligence import (
 
 logger = logging.getLogger(__name__)
 
-_DEFAULT_TOOLS = frozenset({"think", "calculator", "web_search"})
+# Jarvis: besides thinking, arithmetic and web search, Jarvis may use this
+# computer: shell commands and files. Sensitive actions ask the user first
+# (see openjarvis.server.confirmations).
+_DEFAULT_TOOLS = frozenset(
+    {"think", "calculator", "web_search", "shell_exec", "file_read", "file_write"}
+)
 
 
 def _resolve_server_cors_origins(configured: object) -> list[str]:
@@ -445,6 +450,21 @@ def serve(
 
                 if getattr(agent_cls, "accepts_tools", False):
                     agent_kwargs["max_turns"] = config.agent.max_turns
+
+                # Jarvis: sensitive tools (shell commands, writing files) ask
+                # the user in the desktop app before they run.
+                if any(
+                    getattr(getattr(t, "spec", None), "requires_confirmation", False)
+                    for t in agent_kwargs.get("tools", [])
+                ):
+                    import inspect as _inspect_confirm
+
+                    _init_params = _inspect_confirm.signature(agent_cls.__init__).parameters
+                    if "confirm_callback" in _init_params and "interactive" in _init_params:
+                        from openjarvis.server.confirmations import ask_user
+
+                        agent_kwargs["interactive"] = True
+                        agent_kwargs["confirm_callback"] = ask_user
 
                 from openjarvis.security.runtime import agent_security_kwargs
 

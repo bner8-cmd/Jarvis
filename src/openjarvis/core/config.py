@@ -1161,6 +1161,21 @@ class AgentConfig:
         "base the answer on what it returns. Never claim you have no internet "
         "access. Use the calculator tool for arithmetic. If you do not know "
         "something and cannot look it up, say so honestly instead of guessing."
+        "\n\n"
+        "This Mac: you can act on the user's computer with the shell_exec "
+        "tool (macOS, zsh) and read or write files with file_read and "
+        "file_write. Useful commands: open an app with open -a \"Name\"; open "
+        "a website with open \"https://...\"; open a file or folder with "
+        "open \"path\"; set the volume with osascript -e \"set volume output "
+        "volume 50\"; control music with osascript -e 'tell application "
+        "\"Music\" to playpause'; find files with mdfind -name \"name\"; show "
+        "battery with pmset -g batt. The user's home folder is ~ (Desktop is "
+        "~/Desktop, Downloads ~/Downloads, Documents ~/Documents). When the "
+        "user asks you to do something on the computer, do it with a tool "
+        "instead of explaining how. Risky actions (deleting, installing, "
+        "sending, changing settings) are shown to the user for approval "
+        "automatically; if an action is denied, accept it and do not retry. "
+        "Afterwards, say in one short sentence what you did."
     )
 
     # Backward-compat property for old field name
