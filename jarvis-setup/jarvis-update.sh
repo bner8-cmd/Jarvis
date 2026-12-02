@@ -108,6 +108,17 @@ installieren() {
   pkill -f "/Applications/Jarvis.app/Contents/MacOS/" >/dev/null 2>&1 || true
   # Den Jarvis-Hintergrundserver neu starten lassen, damit neue Einstellungen gelten.
   pkill -f "jarvis serve --port 8000" >/dev/null 2>&1 || true
+  # Den KI-Teil (~/Jarvis, Python) auf denselben Stand bringen; der neu
+  # gestartete Server übernimmt die Änderungen.
+  local BACKEND="$HOME/Jarvis"
+  if [ -d "$BACKEND/src/openjarvis" ] && [ -d "$REPO/src/openjarvis" ] && [ "$BACKEND" != "$REPO" ]; then
+    if { command -v rsync >/dev/null 2>&1 && rsync -a --exclude '__pycache__' "$REPO/src/openjarvis/" "$BACKEND/src/openjarvis/"; } 2>>"$LOG" \
+      || cp -R "$REPO/src/openjarvis/." "$BACKEND/src/openjarvis/" 2>>"$LOG"; then
+      ok "KI-Teil aktualisiert"
+    else
+      info "Hinweis: Der KI-Teil konnte nicht aktualisiert werden."
+    fi
+  fi
   if [ -e /Applications/Jarvis.app ] && ! rm -rf /Applications/Jarvis.app 2>/dev/null; then
     # macOS schützt Apps manchmal vor dem Terminal; der Finder darf sie löschen (in den Papierkorb).
     osascript -e 'tell application "Finder" to delete (POSIX file "/Applications/Jarvis.app" as alias)' >/dev/null 2>&1 || true

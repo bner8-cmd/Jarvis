@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 import { synthesizeSpeech, fetchTtsHealth } from './api';
-import { toSpeakableText } from './message-text';
+import { stripThinkTags, toSpeakableText } from './message-text';
 
 export type TtsState = 'idle' | 'loading' | 'speaking';
 
@@ -23,6 +23,13 @@ interface TtsStore {
   /** Last message spoken by autoplay, so a re-render never repeats it. */
   autoSpokenId: string | null;
   speak: (id: string, text: string) => Promise<void>;
+  /**
+   * Jarvis: read an answer aloud while it is still being written. Call it with
+   * the whole text so far on every update and once more with `done` = true.
+   * With the computer's own voice the first sentence is spoken right away;
+   * a server voice still reads the finished answer in one piece.
+   */
+  speakStreaming: (id: string, text: string, done: boolean) => void;
   stop: () => void;
   ensureHealth: () => Promise<void>;
   markAutoSpoken: (id: string) => void;
@@ -223,7 +230,79 @@ export function shouldAutoplayFinishedReply(
     && lastMessage.id !== autoSpokenId;
 }
 
+// ── Jarvis: speaking while the answer streams ────────────────────────────────
+let liveId: string | null = null;
+let liveSpoken = 0; // characters of the streamed text already queued
+let liveQueue: string[] = [];
+let livePlaying = false;
+let liveDone = false;
+let liveToken = -1;
+// A streamed answer the user stopped must not start again with its next chunk.
+let cancelledLiveId: string | null = null;
+
+/**
+ * Next part of a streaming answer that can be spoken: everything up to the
+ * last finished sentence (at least 25 characters, so very short pieces wait
+ * for the next sentence). With `done` the rest is returned as well.
+ */
+export function nextSpeakableChunk(
+  text: string,
+  from: number,
+  done: boolean,
+): { chunk: string; end: number } | null {
+  const pending = text.slice(from);
+  if (done) return pending.trim() ? { chunk: pending, end: text.length } : null;
+  const boundary = /[.!?…:;](?=\s)|\n/g;
+  let last = -1;
+  let m: RegExpExecArray | null;
+  while ((m = boundary.exec(pending)) !== null) last = m.index + 1;
+  if (last < 25) return null;
+  return { chunk: pending.slice(0, last), end: from + last };
+}
+
+function resetLive(): void {
+  liveId = null;
+  liveSpoken = 0;
+  liveQueue = [];
+  livePlaying = false;
+  liveDone = false;
+  liveToken = -1;
+}
+
+/** Speak one piece with the computer's voice; resolves when it has finished. */
+async function playLocalChunk(text: string): Promise<void> {
+  if (useMacSay) {
+    const voice = pickGermanVoice(await loadSayVoices(), chosenVoiceName());
+    const { Command } = await import('@tauri-apps/plugin-shell');
+    await new Promise<void>((resolve) => {
+      const cmd = Command.create('say', voice ? ['-v', voice.name, '--', text] : ['--', text]);
+      cmd.on('close', () => { sayChild = null; resolve(); });
+      cmd.on('error', () => { sayChild = null; resolve(); });
+      cmd.spawn().then((child) => { sayChild = child; }, () => resolve());
+    });
+    return;
+  }
+  const synth = systemSynth();
+  if (!synth) return;
+  const voice = pickGermanVoice(await loadSystemVoices(synth), chosenVoiceName());
+  await new Promise<void>((resolve) => {
+    const u = new SpeechSynthesisUtterance(text);
+    if (voice) {
+      u.voice = voice;
+      u.lang = voice.lang;
+    } else {
+      u.lang = 'de-DE';
+    }
+    u.pitch = chosenVoicePitch();
+    u.onend = () => { utterance = null; resolve(); };
+    u.onerror = () => { utterance = null; resolve(); };
+    utterance = u;
+    synth.speak(u);
+  });
+}
+
 function teardown(): void {
+  resetLive();
   if (audio) {
     // Detach first: clearing src re-runs the media load algorithm, which fails
     // on an empty source and dispatches an `error` event. With the handler
@@ -284,6 +363,7 @@ export const useTtsStore = create<TtsStore>((set, get) => ({
   markAutoSpoken: (id: string) => set({ autoSpokenId: id }),
 
   speak: async (id: string, text: string) => {
+    if (liveId) cancelledLiveId = liveId;
     const trimmed = toSpeakableText(text);
     if (!trimmed) return;
 
@@ -406,7 +486,57 @@ export const useTtsStore = create<TtsStore>((set, get) => ({
     }
   },
 
+  speakStreaming: (id: string, text: string, done: boolean) => {
+    if (id === cancelledLiveId) return;
+    if (!useMacSay && !useSystemVoice) {
+      // Server voices synthesise a whole file: read the finished answer.
+      if (done) void get().speak(id, stripThinkTags(text));
+      return;
+    }
+    if (liveId !== id) {
+      token += 1;
+      teardown();
+      liveId = id;
+      liveToken = token;
+    }
+    const clean = stripThinkTags(text);
+    let next = nextSpeakableChunk(clean, liveSpoken, done);
+    while (next) {
+      liveSpoken = next.end;
+      const speakable = toSpeakableText(next.chunk).trim();
+      if (speakable) liveQueue.push(speakable);
+      if (done) break;
+      next = nextSpeakableChunk(clean, liveSpoken, done);
+    }
+    if (done) liveDone = true;
+
+    const pump = async () => {
+      if (livePlaying || liveToken !== token) return;
+      const piece = liveQueue.shift();
+      if (piece === undefined) {
+        if (liveDone) {
+          resetLive();
+          set({ state: 'idle', speakingId: null });
+        }
+        return;
+      }
+      livePlaying = true;
+      const mine = liveToken;
+      set({ state: 'speaking', speakingId: id, error: null, errorId: null });
+      try {
+        await playLocalChunk(piece);
+      } finally {
+        if (mine === token) {
+          livePlaying = false;
+          void pump();
+        }
+      }
+    };
+    void pump();
+  },
+
   stop: () => {
+    if (liveId) cancelledLiveId = liveId;
     token += 1;
     teardown();
     set({ state: 'idle', speakingId: null, error: null, errorId: null });

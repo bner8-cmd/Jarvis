@@ -51,6 +51,19 @@ export function ChatArea() {
   // and browsers block that anyway: playback with no preceding user gesture is
   // rejected outright, so the failure would be silent in both senses.
   const streamingConversationRef = useRef<string | null>(null);
+
+  // Jarvis: start reading the answer aloud while it is still being written, so
+  // the first sentence is heard right away instead of after the whole reply.
+  const streamSpeechKeyRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!isCurrentChatStreaming) return;
+    if (!voiceOutputEnabled || !voiceAutoplay) return;
+    const tts = useTtsStore.getState();
+    if (tts.available !== true) return;
+    if (!streamSpeechKeyRef.current) streamSpeechKeyRef.current = `stream-${Date.now()}`;
+    if (streamState.content) tts.speakStreaming(streamSpeechKeyRef.current, streamState.content, false);
+  }, [isCurrentChatStreaming, streamState.content, voiceOutputEnabled, voiceAutoplay]);
+
   useEffect(() => {
     const last = messages[messages.length - 1];
     const tts = useTtsStore.getState();
@@ -84,7 +97,10 @@ export function ChatArea() {
       const text = stripThinkTags(currentLast.content);
       if (!text) return;
       currentTts.markAutoSpoken(completedMessageId);
-      void currentTts.speak(completedMessageId, text);
+      // Finish the reading that started during streaming (or read it all now).
+      const key = streamSpeechKeyRef.current ?? completedMessageId;
+      streamSpeechKeyRef.current = null;
+      currentTts.speakStreaming(key, text, true);
     });
   }, [activeId, messages, streamState.isStreaming, isCurrentChatStreaming, voiceOutputEnabled, voiceAutoplay]);
   const currentStreamContent = isCurrentChatStreaming ? streamState.content : '';

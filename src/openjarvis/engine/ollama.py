@@ -70,6 +70,11 @@ def _is_control_token_only_args(raw_args: Any) -> bool:
     return saw_token
 
 
+def _keep_alive() -> str:
+    """How long Ollama keeps the model in memory. Override with ``JARVIS_KEEP_ALIVE``."""
+    return os.environ.get("JARVIS_KEEP_ALIVE", "2h").strip() or "2h"
+
+
 def _default_num_ctx() -> int:
     """Default context window (tokens). Override with ``JARVIS_NUM_CTX``.
 
@@ -175,6 +180,9 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
             payload["think"] = False
         elif kwargs["think"] is not None:
             payload["think"] = kwargs["think"]
+        # Jarvis: keep the model loaded between messages so a reply after a
+        # pause does not wait several seconds for Ollama to reload it.
+        payload.setdefault("keep_alive", _keep_alive())
         # Pass tools if provided
         tools = kwargs.get("tools")
         if tools:
@@ -298,6 +306,9 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
             payload["think"] = False
         elif kwargs["think"] is not None:
             payload["think"] = kwargs["think"]
+        # Jarvis: keep the model loaded between messages so a reply after a
+        # pause does not wait several seconds for Ollama to reload it.
+        payload.setdefault("keep_alive", _keep_alive())
         try:
             # ASYNC streaming: ``httpx.AsyncClient`` + ``aiter_lines`` never
             # blocks the event loop between tokens (the previous SYNC
@@ -393,6 +404,9 @@ class OllamaEngine(AsyncHTTPEngineMixin, InferenceEngine):
             payload["think"] = False
         elif kwargs["think"] is not None:
             payload["think"] = kwargs["think"]
+        # Jarvis: keep the model loaded between messages so a reply after a
+        # pause does not wait several seconds for Ollama to reload it.
+        payload.setdefault("keep_alive", _keep_alive())
 
         tools = kwargs.get("tools")
         if tools:
